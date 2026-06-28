@@ -325,7 +325,14 @@ app.patch("/", async (c) => {
     .where(and(...conditions))
     .execute()
 
-  return c.json({ code: 0, data: null })
+  const updated = await db
+    .select()
+    .from(subscriptionsTable)
+    .where(and(...conditions))
+    .limit(1)
+    .execute()
+
+  return c.json({ code: 0, data: updated[0] ?? null })
 })
 
 // DELETE /subscriptions — unsubscribe

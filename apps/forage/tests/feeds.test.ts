@@ -94,7 +94,7 @@ describe("POST /feeds/analytics — Get analytics for multiple feeds by their ID
       body: { id: ["feed_abc123", "feed_def456"] },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: expect.any(Object) })
+    expect(body).toMatchObject({ code: 0, data: { analytics: expect.any(Object) } })
   })
 
   it("happy path — array of ids returns analytics map", async () => {
@@ -104,7 +104,7 @@ describe("POST /feeds/analytics — Get analytics for multiple feeds by their ID
       body: { id: ["feed_abc123"] },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: expect.any(Object) })
+    expect(body).toMatchObject({ code: 0, data: { analytics: expect.any(Object) } })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {
@@ -202,20 +202,24 @@ describe("GET /feeds/reset — Reset a feed by clearing its entries", () => {
 // GET /feeds/claim/message
 // ─────────────────────────────────────────────────────────────────────────────
 describe("GET /feeds/claim/message — Get the ownership verification challenge message for a feed", () => {
-  it("happy path — returns json and xml challenge strings for feedId", async () => {
+  it("happy path — returns content, description, json and xml challenge strings for feedId", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
     const { status, body } = await makeJsonRequest("GET", "/feeds/claim/message", {
       auth: true,
       query: { feedId: "feed_abc123" },
     })
     expect(status).toBe(200)
+    const expectedJson = '{"follow_challenge":{"userId":"test-user-id","feedId":"feed_abc123"}}'
     expect(body).toMatchObject({
       code: 0,
       data: expect.objectContaining({
-        json: '{"follow_challenge":{"userId":"test-user-id","feedId":"feed_abc123"}}',
+        content: expectedJson,
+        description: expect.any(String),
+        json: expectedJson,
         xml: "<follow_challenge><userId>test-user-id</userId><feedId>feed_abc123</feedId></follow_challenge>",
       }),
     })
+    expect(body.data.description.length).toBeGreaterThan(0)
   })
 
   it("happy path — XML-encodes special characters in feedId", async () => {
@@ -226,10 +230,13 @@ describe("GET /feeds/claim/message — Get the ownership verification challenge 
       query: { feedId },
     })
     expect(status).toBe(200)
+    const expectedJson = JSON.stringify({ follow_challenge: { userId: "test-user-id", feedId } })
     expect(body).toMatchObject({
       code: 0,
       data: expect.objectContaining({
-        json: JSON.stringify({ follow_challenge: { userId: "test-user-id", feedId } }),
+        content: expectedJson,
+        description: expect.any(String),
+        json: expectedJson,
         xml: "<follow_challenge><userId>test-user-id</userId><feedId>feed_&lt;special&gt;&amp;&apos;&quot;</feedId></follow_challenge>",
       }),
     })
@@ -305,13 +312,27 @@ describe("POST /feeds/claim/challenge — Submit an ownership claim challenge to
 // GET /feeds/claim/list
 // ─────────────────────────────────────────────────────────────────────────────
 describe("GET /feeds/claim/list — List all feeds claimed by the authenticated user", () => {
-  it("happy path — returns array of claimed feeds with tipAmount", async () => {
+  it("happy path — returns array of claimed feeds with { feed, subscriptionCount, tipAmount } shape", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    vi.mocked(db.execute).mockResolvedValueOnce([
+      {
+        id: "feed_abc123",
+        title: "My Claimed Feed",
+        url: "https://example.com/feed.xml",
+        subscriptionCount: 7,
+      },
+    ] as any)
     const { status, body } = await makeJsonRequest("GET", "/feeds/claim/list", {
       auth: true,
     })
     expect(status).toBe(200)
     expect(body).toMatchObject({ code: 0, data: expect.any(Array) })
+    expect(body.data).toHaveLength(1)
+    expect(body.data[0]).toMatchObject({
+      feed: { id: "feed_abc123", title: "My Claimed Feed", url: "https://example.com/feed.xml" },
+      subscriptionCount: 7,
+      tipAmount: 0,
+    })
   })
 
   it("happy path — returns empty array when user has no claimed feeds", async () => {

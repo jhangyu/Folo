@@ -214,7 +214,7 @@ describe("DELETE /inboxes", () => {
       body: { handle: "my-inbox" },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {
@@ -255,7 +255,7 @@ describe("POST /inboxes/email", () => {
       },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("happy path — minimal required fields only (from and subject optional)", async () => {
@@ -269,7 +269,7 @@ describe("POST /inboxes/email", () => {
       },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("auth failure — missing x-inbox-secret header returns 401", async () => {
@@ -354,7 +354,7 @@ describe("POST /inboxes/webhook", () => {
       },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("happy path — minimal required fields only (guid + publishedAt)", async () => {
@@ -367,7 +367,7 @@ describe("POST /inboxes/webhook", () => {
       },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("auth failure — missing x-inbox-secret header returns 401", async () => {

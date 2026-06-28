@@ -221,22 +221,65 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
 describe("PATCH /subscriptions — Update subscription settings", () => {
   it("happy path — update category and view", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockSub = {
+      id: "sub_abc",
+      userId: "test-user-id",
+      feedId: "feed_abc123",
+      listId: null,
+      inboxId: null,
+      type: "feed",
+      view: 2,
+      category: "Science",
+      title: null,
+      isPrivate: false,
+      hideFromTimeline: null,
+      createdAt: new Date("2026-06-28T00:00:00.000Z"),
+      updatedAt: new Date("2026-06-28T00:00:00.000Z"),
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any) // update query
+      .mockResolvedValueOnce([mockSub] as any) // select after update
     const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
       auth: true,
       body: { feedId: "feed_abc123", view: 2, category: "Science" },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: null })
+    // SDK: SubscriptionUpdateResponse = StructuredSuccessResponse<SubscriptionModel>
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({ feedId: "feed_abc123", view: 2, category: "Science" }),
+    })
   })
 
   it("happy path — update list subscription title", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockSub = {
+      id: "sub_xyz",
+      userId: "test-user-id",
+      feedId: null,
+      listId: "list_xyz789",
+      inboxId: null,
+      type: "list",
+      view: 0,
+      category: null,
+      title: "My Custom Title",
+      isPrivate: true,
+      hideFromTimeline: null,
+      createdAt: new Date("2026-06-28T00:00:00.000Z"),
+      updatedAt: new Date("2026-06-28T00:00:00.000Z"),
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any) // update query
+      .mockResolvedValueOnce([mockSub] as any) // select after update
     const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
       auth: true,
       body: { listId: "list_xyz789", title: "My Custom Title", isPrivate: true },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: null })
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({ listId: "list_xyz789", title: "My Custom Title" }),
+    })
   })
 
   it("auth failure — no session token", async () => {

@@ -72,45 +72,57 @@ describe("POST /discover", () => {
 
 describe("GET /discover/rsshub", () => {
   it("happy path — returns data when no filters provided", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub", {
       query: {},
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("happy path — filters results by category", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub", {
       query: { category: "social-media" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("happy path — filters results by namespace", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub", {
       query: { namespace: "twitter" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("happy path — filters results by lang", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub", {
       query: { lang: "zh-CN" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("happy path — filters by multiple categories (comma-separated string)", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub", {
       query: { categories: "social-media,tech-news" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("happy path — filters by namespace and lang together", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub", {
       query: { namespace: "github", lang: "en" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 })
 
@@ -120,17 +132,21 @@ describe("GET /discover/rsshub", () => {
 
 describe("GET /discover/rsshub/route", () => {
   it("happy path — returns route definition for a valid RSSHub route", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub/route", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub/route", {
       query: { route: "/github/trending/daily/javascript" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("happy path — returns route definition for a namespace root route", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub/route", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub/route", {
       query: { route: "/twitter/user/:id" },
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 
   it("validation error — missing route query param returns 400", async () => {
@@ -156,9 +172,11 @@ describe("GET /discover/rsshub/route", () => {
 
 describe("GET /discover/rsshub-analytics", () => {
   it("happy path — returns analytics data with no params required", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub-analytics", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub-analytics", {
       query: {},
     })
     expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.data).toBeDefined()
   })
 })

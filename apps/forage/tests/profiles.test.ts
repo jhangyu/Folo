@@ -23,6 +23,8 @@ describe("GET /profiles", () => {
         bio: null,
         website: null,
         socialLinks: null,
+        createdAt: "2026-06-24T00:00:00.000Z",
+        updatedAt: "2026-06-24T00:00:00.000Z",
       },
     ])
     const { status, body } = await makeJsonRequest("GET", "/profiles", {
@@ -42,6 +44,8 @@ describe("GET /profiles", () => {
         socialLinks: null,
       },
     })
+    expect(body.data.createdAt).toBeDefined()
+    expect(body.data.updatedAt).toBeDefined()
   })
 
   it("happy path — returns profile queried by handle", async () => {
@@ -55,6 +59,8 @@ describe("GET /profiles", () => {
         bio: null,
         website: null,
         socialLinks: null,
+        createdAt: "2026-06-24T00:00:00.000Z",
+        updatedAt: "2026-06-24T00:00:00.000Z",
       },
     ])
     const { status, body } = await makeJsonRequest("GET", "/profiles", {
@@ -74,6 +80,8 @@ describe("GET /profiles", () => {
         socialLinks: null,
       },
     })
+    expect(body.data.createdAt).toBeDefined()
+    expect(body.data.updatedAt).toBeDefined()
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {
@@ -111,6 +119,8 @@ describe("POST /profiles/batch", () => {
         bio: null,
         website: null,
         socialLinks: null,
+        createdAt: "2026-06-24T00:00:00.000Z",
+        updatedAt: "2026-06-24T00:00:00.000Z",
       },
       {
         id: "user_def456",
@@ -120,6 +130,8 @@ describe("POST /profiles/batch", () => {
         bio: null,
         website: null,
         socialLinks: null,
+        createdAt: "2026-06-24T00:00:00.000Z",
+        updatedAt: "2026-06-24T00:00:00.000Z",
       },
     ])
     const { status, body } = await makeJsonRequest("POST", "/profiles/batch", {
@@ -132,6 +144,8 @@ describe("POST /profiles/batch", () => {
     expect(body.data).toHaveProperty("user_def456")
     expect(body.data.user_abc123).toMatchObject({ id: "user_abc123" })
     expect(body.data.user_def456).toMatchObject({ id: "user_def456" })
+    expect(body.data.user_abc123.createdAt).toBeDefined()
+    expect(body.data.user_abc123.updatedAt).toBeDefined()
   })
 
   it("happy path — returns map with single id", async () => {
@@ -145,6 +159,8 @@ describe("POST /profiles/batch", () => {
         bio: null,
         website: null,
         socialLinks: null,
+        createdAt: "2026-06-24T00:00:00.000Z",
+        updatedAt: "2026-06-24T00:00:00.000Z",
       },
     ])
     const { status, body } = await makeJsonRequest("POST", "/profiles/batch", {
@@ -155,6 +171,8 @@ describe("POST /profiles/batch", () => {
     expect(body).toMatchObject({ code: 0 })
     expect(body.data).toHaveProperty("user_abc123")
     expect(body.data.user_abc123).toMatchObject({ id: "user_abc123" })
+    expect(body.data.user_abc123.createdAt).toBeDefined()
+    expect(body.data.user_abc123.updatedAt).toBeDefined()
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {

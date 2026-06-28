@@ -22,7 +22,7 @@ const ActionFilterItemSchema = z.object({
 /** ActionItem: a complete automation rule */
 const ActionItemSchema = z.object({
   name: z.string(),
-  conditions: z.array(z.array(ActionFilterItemSchema)).optional(),
+  condition: z.array(z.array(ActionFilterItemSchema)).optional(),
   result: z.object({
     webhooks: z.array(z.string()).max(20).optional(),
     rewriteRules: z.array(z.unknown()).max(50).optional(),
@@ -81,7 +81,7 @@ app.put("/", async (c) => {
           id: generateSnowflakeId(),
           userId,
           name: rule.name,
-          conditions: rule.conditions ?? null,
+          conditions: rule.condition ?? null,
           result: (rule.result ?? null) as ActionResultItem | null,
         })),
       )

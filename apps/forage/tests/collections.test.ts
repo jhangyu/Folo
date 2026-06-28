@@ -62,7 +62,7 @@ describe("POST /collections", () => {
       body: { entryId: "entry_abc123" },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toMatchObject({ code: 0, data: null })
   })
 
   it("happy path — collects entry with optional view hint", async () => {
@@ -72,7 +72,7 @@ describe("POST /collections", () => {
       body: { entryId: "entry_abc123", view: 0 },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toMatchObject({ code: 0, data: null })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {
@@ -118,7 +118,7 @@ describe("DELETE /collections", () => {
       body: { entryId: "entry_abc123" },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toMatchObject({ code: 0, data: null })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {

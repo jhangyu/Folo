@@ -41,14 +41,14 @@ describe("PUT /actions", () => {
         rules: [
           {
             name: "Auto-read tech news",
-            conditions: [[{ field: "title", operator: "contains", value: "tech" }]],
+            condition: [[{ field: "title", operator: "contains", value: "tech" }]],
             result: { blockRules: [], disabled: false },
           },
         ],
       },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toMatchObject({ code: 0, data: null })
   })
 
   it("happy path — saves rule with webhook and rewrite rules", async () => {
@@ -59,7 +59,7 @@ describe("PUT /actions", () => {
         rules: [
           {
             name: "Webhook on new entry",
-            conditions: [[{ field: "feed_title", operator: "equals", value: "Hacker News" }]],
+            condition: [[{ field: "feed_title", operator: "equals", value: "Hacker News" }]],
             result: {
               webhooks: ["https://hooks.example.com/notify"],
               rewriteRules: [{ from: "http://", to: "https://" }],
@@ -70,7 +70,7 @@ describe("PUT /actions", () => {
       },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toMatchObject({ code: 0, data: null })
   })
 
   it("happy path — saves empty rules array (clears all rules)", async () => {
@@ -80,7 +80,7 @@ describe("PUT /actions", () => {
       body: { rules: [] },
     })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ code: 0, data: {} })
+    expect(body).toMatchObject({ code: 0, data: null })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {
@@ -117,7 +117,7 @@ describe("PUT /actions", () => {
       body: {
         rules: [
           {
-            conditions: [[{ field: "title", operator: "contains", value: "tech" }]],
+            condition: [[{ field: "title", operator: "contains", value: "tech" }]],
             result: { disabled: false },
           },
         ],
@@ -135,7 +135,7 @@ describe("PUT /actions", () => {
         rules: [
           {
             name: "Too many webhooks",
-            conditions: [[{ field: "title", operator: "contains", value: "x" }]],
+            condition: [[{ field: "title", operator: "contains", value: "x" }]],
             result: {
               webhooks: Array.from({ length: 21 }, (_, i) => `https://hook${i}.example.com`),
             },

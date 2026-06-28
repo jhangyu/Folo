@@ -296,11 +296,17 @@ app.get("/claim/message", async (c) => {
   const safeUserId = escapeXml(userId)
   const safeFeedId = escapeXml(feedId)
 
+  const json = JSON.stringify({ follow_challenge: { userId, feedId } })
+  const xml = `<follow_challenge><userId>${safeUserId}</userId><feedId>${safeFeedId}</feedId></follow_challenge>`
+
   return c.json({
     code: 0,
     data: {
-      json: JSON.stringify({ follow_challenge: { userId, feedId } }),
-      xml: `<follow_challenge><userId>${safeUserId}</userId><feedId>${safeFeedId}</feedId></follow_challenge>`,
+      content: json, // plain-text representation of the challenge token
+      description:
+        "To claim this feed, publish the challenge content anywhere in your feed, then submit the verification challenge.",
+      json,
+      xml,
     },
   })
 })
