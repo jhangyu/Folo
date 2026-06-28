@@ -48,3 +48,18 @@ apps/desktop/resources/cli
 
 # Mobile local E2E build artifacts
 apps/mobile/build-*.tar.gz
+
+# AI/tool artifacts
+.codebase-memory/
+.claudito/
+
+# Test data artifacts
+apps/forage/data/
+apps/forage/uploads/
+apps/forage/tests/results.json
+
+# Session logs
+docs/logs/
+
+# npm tarballs
+*.tgz
