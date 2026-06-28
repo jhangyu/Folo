@@ -1,0 +1,86 @@
+# =============================================================================
+# folo Dev Infrastructure
+# PostgreSQL + Redis + Web frontend — run server locally with: pnpm dev
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 17
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:17-alpine
+    container_name: folo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-folo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-folo}
+    volumes:
+      - ./data/postgresql:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-folo} -d ${POSTGRES_DB:-folo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - folo-net
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  # ---------------------------------------------------------------------------
+  # Redis 8
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:8-alpine
+    container_name: folo-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set} --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - ./data/redis:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - folo-net
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  # ---------------------------------------------------------------------------
+  # SSR Web Frontend (dev mode — hot reload via mounted source)
+  # ---------------------------------------------------------------------------
+  folo:
+    image: node:22-alpine
+    container_name: folo
+    working_dir: /app
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/apps/ssr/node_modules
+    command: sh -c "npm install --global pnpm@10.17.0 && pnpm --filter @follow/ssr dev"
+    environment:
+      NODE_ENV: development
+      VITE_API_URL: http://host.docker.internal:3000
+      VITE_EXTERNAL_API_URL: http://localhost:3000
+      VITE_WEB_URL: http://localhost:2234
+    ports:
+      - "2234:2234"
+    networks:
+      - folo-net
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+networks:
+  folo-net:
+    driver: bridge
