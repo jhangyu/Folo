@@ -8,6 +8,9 @@ const isDev = process.env.NODE_ENV === "development"
 const userAgents =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
 
+type ElementWithHref = { href: string }
+type ElementWithSrc = { src: string }
+
 // For avoiding xss attack from readability, the raw document string should be sanitized.
 // The xss attack in electron may lead to more serious outcomes than browser environment.
 // It may allows remotely execute malicious scripts in main process.
@@ -58,12 +61,14 @@ export async function readability(baseUrl: string) {
   // JSDOM handles it correctly, but JSDOM introduces canvas binding.
   const { document } = parseHTML(sanitizedDocumentString)
 
-  document.querySelectorAll("a").forEach((a) => {
-    a.href = replaceRelativeAddress(baseOrigin, a.href)
+  const anchors = Array.from(document.querySelectorAll("a")) as ElementWithHref[]
+  anchors.forEach((anchor) => {
+    anchor.href = replaceRelativeAddress(baseOrigin, anchor.href)
   })
   ;(["img", "audio", "video"] as const).forEach((tag) => {
-    document.querySelectorAll(tag).forEach((img) => {
-      img.src = img.src && replaceRelativeAddress(baseOrigin, img.src)
+    const mediaElements = Array.from(document.querySelectorAll(tag)) as ElementWithSrc[]
+    mediaElements.forEach((media) => {
+      media.src = media.src && replaceRelativeAddress(baseOrigin, media.src)
     })
   })
 
