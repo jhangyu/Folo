@@ -30,6 +30,7 @@
     "@follow/models": "workspace:*",
     "@follow/types": "workspace:*",
     "@follow/utils": "workspace:*",
+    "@fontsource/sn-pro": "5.2.6",
     "@headlessui/react": "2.2.9",
     "@lexical/code": "0.40.0",
     "@lexical/link": "0.40.0",

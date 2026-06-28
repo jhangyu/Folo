@@ -4,12 +4,17 @@
   "private": true,
   "main": "./src/index.ts",
   "peerDependencies": {
+    "@react-native-firebase/analytics": "24.0.0",
     "posthog-js": "1.255.0",
     "posthog-react-native": "4.34.0"
   },
+  "peerDependenciesMeta": {
+    "@react-native-firebase/analytics": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@follow-app/client-sdk": "catalog:",
-    "@follow/configs": "workspace:*",
-    "@react-native-firebase/analytics": "24.0.0"
+    "@follow/configs": "workspace:*"
   }
 }

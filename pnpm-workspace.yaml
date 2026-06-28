@@ -53,7 +53,7 @@ overrides:
   global-agent>serialize-error: 7.0.1
   has: npm:@nolyfill/has@latest
   is-core-module: npm:@nolyfill/is-core-module@1.0.39
-  isarray: npm:@nolyfill/isarray@1.0.44
+  isarray: npm:@nolyfill/isarray@latest
   lan-network@<0.1.7: 0.1.7
   nativewind>react-native-css-interop: 0.2.1
   object.assign: npm:@nolyfill/object.assign@latest
@@ -66,7 +66,8 @@ overrides:
   react-dom: 19.2.0
   react-native-ios-context-menu: 3.2.1
   react-native-ios-utilities: 5.2.0
-  serialize-error: 2.1.0
+  react-server-dom-webpack: 19.2.7
+  serialize-error: 13.0.1
   string.prototype.matchall: npm:@nolyfill/string.prototype.matchall@latest
 
 patchedDependencies:
