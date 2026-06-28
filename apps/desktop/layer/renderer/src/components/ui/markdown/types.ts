@@ -10,6 +10,7 @@ export type MarkdownImage = {
 
 export interface MarkdownRenderActions {
   transformUrl: (url?: string) => string | undefined
+  proxyImageUrl?: (src: string) => string
   isAudio: (url?: string) => boolean
   ensureAndRenderTimeStamp: (children: string) => React.ReactNode
   onImageContextMenu?: (event: MouseEvent, imageUrl: string) => void | Promise<void>

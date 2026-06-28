@@ -13,8 +13,10 @@ export const MarkdownInlineImage = (
     }
   },
 ) => {
-  const { onImageContextMenu, transformUrl } = use(MarkdownRenderActionContext)
-  const populatedUrl = transformUrl(props.src)
+  const { onImageContextMenu, transformUrl, proxyImageUrl } = use(MarkdownRenderActionContext)
+  const transformedUrl = transformUrl(props.src)
+  const populatedUrl =
+    transformedUrl && proxyImageUrl ? proxyImageUrl(transformedUrl) : transformedUrl
   const handleContextMenu = (event: React.MouseEvent<HTMLImageElement>) => {
     props.onContextMenu?.(event)
 

@@ -1,7 +1,10 @@
 import { WEB_BUILD } from "@follow/shared/constants"
+import { env } from "@follow/shared/env.desktop"
 import { useUserRole } from "@follow/store/user/hooks"
 import {
   getImageProxyUrl as getImageProxyUrlUtils,
+  getSelfHostedProxyUrl,
+  imageRefererMatches,
   replaceImgUrlIfNeed as replaceImgUrlIfNeedUtils,
 } from "@follow/utils/img-proxy"
 import { useCallback } from "react"
@@ -30,6 +33,13 @@ export const useReplaceImgUrlIfNeed = () => {
     },
     [canUseProxy],
   )
+}
+
+export const proxyImageUrlIfNeeded = (src: string, referer: string): string => {
+  if (!WEB_BUILD) return src
+  const match = imageRefererMatches.find((r) => r.url.test(src))
+  if (!match) return src
+  return getSelfHostedProxyUrl({ url: src, referer, proxyBase: `${env.VITE_API_URL}/image-proxy` })
 }
 
 export const useGetImageProxyUrl = () => {

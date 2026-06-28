@@ -53,6 +53,18 @@ export const getImageProxyUrl = ({
   return `${IMAGE_PROXY_URL}?url=${encodeURIComponent(url)}&width=${width ? Math.round(width) : ""}&height=${height ? Math.round(height) : ""}`
 }
 
+export const getSelfHostedProxyUrl = ({
+  url,
+  referer,
+  proxyBase,
+}: {
+  url: string
+  referer: string
+  proxyBase: string
+}) => {
+  return `${proxyBase}?url=${encodeURIComponent(url)}&referer=${encodeURIComponent(referer)}`
+}
+
 export const replaceImgUrlIfNeed = ({
   url,
   inBrowser,

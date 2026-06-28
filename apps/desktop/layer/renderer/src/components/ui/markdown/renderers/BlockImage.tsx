@@ -17,8 +17,9 @@ export const MarkdownBlockImage = (
 ) => {
   const size = useWrappedElementSize()
 
-  const { onImageContextMenu, transformUrl } = use(MarkdownRenderActionContext)
-  const src = transformUrl(props.src)
+  const { onImageContextMenu, transformUrl, proxyImageUrl } = use(MarkdownRenderActionContext)
+  const transformedSrc = transformUrl(props.src)
+  const src = transformedSrc && proxyImageUrl ? proxyImageUrl(transformedSrc) : transformedSrc
   const handleContextMenu = (event: React.MouseEvent<HTMLImageElement>) => {
     props.onContextMenu?.(event)
 
@@ -47,7 +48,7 @@ export const MarkdownBlockImage = (
       )}
       showFallback
       popper
-      className="my-8 flex justify-center"
+      className="my-8 flex justify-center [&_img]:h-auto [&_img]:max-h-[90vh] [&_img]:w-auto [&_img]:max-w-[90%]"
     />
   )
 }
