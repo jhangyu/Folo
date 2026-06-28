@@ -42,6 +42,14 @@ const app = new Hono()
 // Apply CORS directly so OPTIONS preflight is handled before auth.handler()
 app.use("/*", corsMiddleware)
 
+// NOTE: GET /better-auth/get-session — SDK contract limitation
+// The SDK expects a `{ code: 0, ...session }` wrapper, but `auth.handler` is a
+// raw better-auth passthrough that returns a native `Response` object directly,
+// bypassing Hono's middleware pipeline.  Intercepting and re-wrapping the
+// response here would require fully buffering the body and rebuilding headers,
+// which risks breaking cookie/auth semantics.  This route is therefore left as
+// a direct passthrough.  The desktop client should handle the unwrapped
+// better-auth session shape for this endpoint specifically.
 app.all("/*", (c) => {
   return auth.handler(c.req.raw)
 })

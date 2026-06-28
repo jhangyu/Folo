@@ -75,7 +75,7 @@ discoverApp.post("/", async (c) => {
     return items
   })
 
-  return c.json(data)
+  return c.json({ code: 0, data })
 })
 
 // GET /discover/rsshub — browse RSSHub routes by category/namespace
@@ -93,7 +93,7 @@ discoverApp.get("/rsshub", async (c) => {
 
   const { category, categories, namespace, lang } = result.data
   const data = await proxyRSSHub("/api/route-list", { category, categories, namespace, lang })
-  return c.json(data)
+  return c.json({ code: 0, data })
 })
 
 // GET /discover/rsshub/route — get specific RSSHub route details
@@ -106,13 +106,13 @@ discoverApp.get("/rsshub/route", async (c) => {
 
   const { route } = result.data
   const data = await proxyRSSHub("/api/route-detail", { route })
-  return c.json(data)
+  return c.json({ code: 0, data })
 })
 
 // GET /discover/rsshub-analytics — get RSSHub analytics data
 discoverApp.get("/rsshub-analytics", async (c) => {
   const data = await proxyRSSHub("/api/analytics")
-  return c.json(data)
+  return c.json({ code: 0, data })
 })
 
 export const discoverRoute = discoverApp

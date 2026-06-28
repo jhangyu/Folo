@@ -18,6 +18,8 @@ const profileColumns = {
   bio: usersTable.bio,
   website: usersTable.website,
   socialLinks: usersTable.socialLinks,
+  createdAt: usersTable.createdAt,
+  updatedAt: usersTable.updatedAt,
 }
 
 app.get("/", async (c) => {

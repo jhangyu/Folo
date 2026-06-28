@@ -46,7 +46,7 @@ app.get("/", async (c) => {
   const rules = rows.map((row) => ({
     id: row.id,
     name: row.name,
-    conditions: row.conditions,
+    condition: row.conditions,
     result: row.result,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -88,7 +88,7 @@ app.put("/", async (c) => {
     }
   })
 
-  return c.json({ code: 0, data: {} })
+  return c.json({ code: 0, data: null })
 })
 
 export const actionsRoute = app

@@ -55,9 +55,9 @@ describe("POST /upload/avatar", () => {
     const body = await res.json().catch(() => null)
     expect(res.status).toBe(200)
     expect(body).toMatchObject({ code: 0 })
-    expect(body.data).toHaveProperty("url")
-    expect(typeof body.data.url).toBe("string")
-    expect(body.data.url).toMatch(/\.jpg$/)
+    expect(body).toHaveProperty("url")
+    expect(typeof body.url).toBe("string")
+    expect(body.url).toMatch(/\.jpg$/)
   })
 
   it("happy path — valid PNG image returns public URL", async () => {
@@ -71,8 +71,8 @@ describe("POST /upload/avatar", () => {
     const body = await res.json().catch(() => null)
     expect(res.status).toBe(200)
     expect(body).toMatchObject({ code: 0 })
-    expect(body.data).toHaveProperty("url")
-    expect(body.data.url).toMatch(/\.png$/)
+    expect(body).toHaveProperty("url")
+    expect(body.url).toMatch(/\.png$/)
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {

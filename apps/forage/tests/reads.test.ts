@@ -63,7 +63,7 @@ describe("POST /reads", () => {
       body: { entryIds: ["entry_aaa", "entry_bbb"] },
     })
     expect(status).toBe(200)
-    expect(body).toEqual({ code: 0 })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("happy path — marks inbox entries as read with isInbox and readHistories", async () => {
@@ -77,7 +77,7 @@ describe("POST /reads", () => {
       },
     })
     expect(status).toBe(200)
-    expect(body).toEqual({ code: 0 })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {
@@ -95,7 +95,7 @@ describe("POST /reads", () => {
       body: {},
     })
     expect(status).toBe(200)
-    expect(body).toEqual({ code: 0 })
+    expect(body).toEqual({ code: 0, data: null })
   })
 })
 
@@ -110,7 +110,7 @@ describe("DELETE /reads", () => {
       body: { entryId: "entry_aaa" },
     })
     expect(status).toBe(200)
-    expect(body).toEqual({ code: 0 })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("happy path — marks an inbox entry as unread with isInbox flag", async () => {
@@ -120,7 +120,7 @@ describe("DELETE /reads", () => {
       body: { entryId: "entry_inbox_111", isInbox: true },
     })
     expect(status).toBe(200)
-    expect(body).toEqual({ code: 0 })
+    expect(body).toEqual({ code: 0, data: null })
   })
 
   it("auth failure — unauthenticated request returns 401", async () => {

@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm"
+import { desc, eq, inArray } from "drizzle-orm"
 import { Hono } from "hono"
 import { z } from "zod"
 
@@ -139,10 +139,39 @@ app.get("/", async (c) => {
     }
   }
 
+  // Query recent entries to populate the view preview
+  const recentEntryRows = await db
+    .select()
+    .from(entriesTable)
+    .where(eq(entriesTable.feedId, feed.id))
+    .orderBy(desc(entriesTable.publishedAt))
+    .limit(5)
+    .execute()
+
+  const entries = recentEntryRows.map((e) => ({
+    title: e.title ?? "",
+    url: e.url ?? "",
+    guid: e.guid ?? e.url ?? "",
+    content: e.content ?? "",
+    author: e.author ?? "",
+    authorUrl: e.authorUrl ?? "",
+    publishedAt: e.publishedAt?.toISOString() ?? "",
+    attachments:
+      (e.attachments as { url: string; mime_type: string; size_in_bytes: string }[]) ?? [],
+    media: (e.media as { url: string; type: string; width?: number; height?: number }[]) ?? [],
+    insertedAt: e.insertedAt?.toISOString() ?? "",
+    description: e.description ?? "",
+    categories: (e.categories as string[]) ?? [],
+    language: e.language ?? "",
+  }))
+
   return c.json({
     code: 0,
     data: {
       feed,
+      entries,
+      readCount: 0,
+      subscriptionCount: feed.subscriptionCount ?? 0,
       analytics: {
         updatesPerWeek: feed.updatesPerWeek ?? 0,
         subscriptionCount: feed.subscriptionCount ?? 0,
@@ -186,7 +215,7 @@ app.post("/analytics", async (c) => {
     ]),
   )
 
-  return c.json({ code: 0, data })
+  return c.json({ code: 0, data: { analytics: data } })
 })
 
 // GET /feeds/refresh — trigger feed re-crawl
@@ -359,6 +388,7 @@ app.get("/claim/list", async (c) => {
       id: feedsTable.id,
       title: feedsTable.title,
       url: feedsTable.url,
+      subscriptionCount: feedsTable.subscriptionCount,
     })
     .from(feedsTable)
     .where(eq(feedsTable.ownerUserId, userId))
@@ -367,9 +397,8 @@ app.get("/claim/list", async (c) => {
   return c.json({
     code: 0,
     data: rows.map((r) => ({
-      id: r.id,
-      title: r.title ?? "",
-      url: r.url,
+      feed: { id: r.id, title: r.title ?? "", url: r.url },
+      subscriptionCount: r.subscriptionCount ?? 0,
       tipAmount: 0,
     })),
   })

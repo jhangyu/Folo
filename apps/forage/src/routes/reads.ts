@@ -91,7 +91,7 @@ app.post("/", async (c) => {
   const entryIds = result.data.entryIds ?? (result.data.entryId ? [result.data.entryId] : [])
 
   if (entryIds.length === 0) {
-    return c.json({ code: 0 })
+    return c.json({ code: 0, data: null })
   }
 
   const now = new Date()
@@ -101,7 +101,7 @@ app.post("/", async (c) => {
     .onConflictDoNothing()
     .execute()
 
-  return c.json({ code: 0 })
+  return c.json({ code: 0, data: null })
 })
 
 // DELETE /reads — mark entry as unread
@@ -125,7 +125,7 @@ app.delete("/", async (c) => {
     .where(and(eq(readStatusTable.userId, userId), eq(readStatusTable.entryId, entryId)))
     .execute()
 
-  return c.json({ code: 0 })
+  return c.json({ code: 0, data: null })
 })
 
 // POST /reads/all — mark all as read with optional filters

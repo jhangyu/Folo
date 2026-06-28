@@ -62,7 +62,7 @@ app.post("/", async (c) => {
     throw err
   }
 
-  return c.json({ code: 0, data: {} })
+  return c.json({ code: 0, data: null })
 })
 
 const deleteBodySchema = z.object({ entryId: z.string() })
@@ -82,7 +82,7 @@ app.delete("/", async (c) => {
     .where(and(eq(collectionsTable.userId, userId), eq(collectionsTable.entryId, entryId)))
     .execute()
 
-  return c.json({ code: 0, data: {} })
+  return c.json({ code: 0, data: null })
 })
 
 export const collectionsRoute = app

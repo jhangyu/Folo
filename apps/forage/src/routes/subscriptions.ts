@@ -30,13 +30,13 @@ interface OpmlOutline {
 interface ParsedOpmlSubscription {
   title: string
   url: string
-  category: string
+  category: string | null
   siteUrl?: string
 }
 
 function flattenOpmlOutlines(
   outlines: OpmlOutline | OpmlOutline[],
-  defaultCategory = "",
+  defaultCategory: string | null = null,
 ): ParsedOpmlSubscription[] {
   const items = Array.isArray(outlines) ? outlines : [outlines]
   const result: ParsedOpmlSubscription[] = []
@@ -49,7 +49,7 @@ function flattenOpmlOutlines(
         siteUrl: item["@_htmlUrl"],
       })
     } else if (item.outline) {
-      const folderCategory = item["@_title"] ?? item["@_text"] ?? ""
+      const folderCategory = item["@_title"] ?? item["@_text"] ?? null
       result.push(...flattenOpmlOutlines(item.outline, folderCategory))
     }
   }

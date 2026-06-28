@@ -18,7 +18,8 @@ describe("GET /trending/feeds", () => {
       query: {},
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by range 1d", async () => {
@@ -26,7 +27,8 @@ describe("GET /trending/feeds", () => {
       query: { range: "1d" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by range 3d", async () => {
@@ -34,7 +36,8 @@ describe("GET /trending/feeds", () => {
       query: { range: "3d" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by range 7d", async () => {
@@ -42,7 +45,8 @@ describe("GET /trending/feeds", () => {
       query: { range: "7d" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by range 30d", async () => {
@@ -50,7 +54,8 @@ describe("GET /trending/feeds", () => {
       query: { range: "30d" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by view type", async () => {
@@ -58,7 +63,8 @@ describe("GET /trending/feeds", () => {
       query: { view: "0" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by English language", async () => {
@@ -66,7 +72,8 @@ describe("GET /trending/feeds", () => {
       query: { language: "eng" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array filtered by Chinese language", async () => {
@@ -74,7 +81,8 @@ describe("GET /trending/feeds", () => {
       query: { language: "cmn" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — uses custom limit to restrict result count", async () => {
@@ -82,7 +90,8 @@ describe("GET /trending/feeds", () => {
       query: { limit: "5" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — combines range, view, language and limit filters", async () => {
@@ -90,7 +99,8 @@ describe("GET /trending/feeds", () => {
       query: { range: "7d", view: "1", language: "eng", limit: "10" },
     })
     expect(status).toBe(200)
-    expect(Array.isArray(body)).toBe(true)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("validation error — invalid range value returns 400", async () => {

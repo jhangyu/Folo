@@ -94,7 +94,38 @@ trendingApp.get("/feeds", async (c) => {
       .filter(Boolean)
   })
 
-  return c.json(data)
+  const shaped = (
+    data as Array<{
+      id: string
+      title: string | null
+      url: string
+      description: string | null
+      image: string | null
+      siteUrl: string | null
+      subscriptionCount: number | null
+      updatesPerWeek: number | null
+      latestEntryPublishedAt: Date | null
+      recentSubscriptionCount: number
+    }>
+  ).map((item) => ({
+    feedId: item.id,
+    view: null,
+    feed: {
+      id: item.id,
+      title: item.title,
+      url: item.url,
+      description: item.description,
+      image: item.image,
+      siteUrl: item.siteUrl,
+    },
+    analytics: {
+      subscriptionCount: item.subscriptionCount,
+      updatesPerWeek: item.updatesPerWeek,
+      latestEntryPublishedAt: item.latestEntryPublishedAt,
+    },
+  }))
+
+  return c.json({ code: 0, data: shaped })
 })
 
 export const trendingRoute = trendingApp

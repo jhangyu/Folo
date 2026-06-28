@@ -128,7 +128,7 @@ app.delete("/", requireAuth, async (c) => {
     .where(and(eq(inboxesTable.handle, result.data.handle), eq(inboxesTable.userId, userId)))
     .returning()
   if (!deleted) return c.json({ code: 404, message: "Inbox not found" }, 404)
-  return c.json({ code: 0, data: {} })
+  return c.json({ code: 0, data: null })
 })
 
 // ---------------------------------------------------------------------------
@@ -178,7 +178,7 @@ app.post("/email", async (c) => {
     insertedAt: new Date(),
   })
 
-  return c.json({ code: 0, data: {} })
+  return c.json({ code: 0, data: null })
 })
 
 // ---------------------------------------------------------------------------
@@ -236,7 +236,7 @@ app.post("/webhook", async (c) => {
     })
     .onConflictDoNothing() // idempotent: duplicate guid = no-op
 
-  return c.json({ code: 0, data: {} })
+  return c.json({ code: 0, data: null })
 })
 
 export const inboxesRoute = app

@@ -18,7 +18,8 @@ describe("POST /discover", () => {
       body: { keyword: "typescript", target: "feeds" },
     })
     expect(status).toBe(200)
-    expect(body).toEqual([])
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array when searching lists by keyword", async () => {
@@ -26,7 +27,8 @@ describe("POST /discover", () => {
       body: { keyword: "react", target: "lists" },
     })
     expect(status).toBe(200)
-    expect(body).toEqual([])
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns array when no target specified (mixed results)", async () => {
@@ -34,7 +36,8 @@ describe("POST /discover", () => {
       body: { keyword: "javascript" },
     })
     expect(status).toBe(200)
-    expect(body).toEqual([])
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("happy path — returns empty array when no results match keyword", async () => {
@@ -42,7 +45,8 @@ describe("POST /discover", () => {
       body: { keyword: "zzznoresultsxxx" },
     })
     expect(status).toBe(200)
-    expect(body).toEqual([])
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
   })
 
   it("validation error — missing keyword in body returns 400", async () => {

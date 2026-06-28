@@ -102,7 +102,8 @@ app.post("/avatar", async (c) => {
   // Return public URL (TODO: use CDN base URL in production)
   const url = `/uploads/${filename}`
 
-  return c.json({ code: 0, data: { url } })
+  // SDK expects flat shape: { code: 0, url } — no `data` wrapper
+  return c.json({ code: 0, url })
 })
 
 /** Returns true when the MIME type is accepted for chat attachments */
@@ -180,7 +181,8 @@ app.post("/chat-attachment", async (c) => {
   // Return public URL (TODO: use CDN base URL in production)
   const url = `/uploads/${filename}`
 
-  return c.json({ code: 0, data: { url } })
+  // SDK expects: { code: 0, data: { url, filename, mimeType, size } }
+  return c.json({ code: 0, data: { url, filename, mimeType: blob.type, size: blob.size } })
 })
 
 export const uploadRoute = app
