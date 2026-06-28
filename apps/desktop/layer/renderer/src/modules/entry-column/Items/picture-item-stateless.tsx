@@ -8,10 +8,11 @@ import { useState } from "react"
 
 import { Media } from "~/components/ui/media/Media"
 import { MediaContainerWidthProvider } from "~/components/ui/media/MediaContainerWidthProvider"
+import { proxyImageUrlIfNeeded } from "~/lib/img-proxy"
 
 import type { EntryItemStatelessProps } from "../types"
 
-export function PictureItemStateLess({ entry }: EntryItemStatelessProps) {
+export function PictureItemStateLess({ entry, feed }: EntryItemStatelessProps) {
   const [masonryItemsRadio, setMasonryItemsRadio] = useState<Record<string, number>>({})
 
   const [ref, bounds] = useMeasure()
@@ -36,7 +37,11 @@ export function PictureItemStateLess({ entry }: EntryItemStatelessProps) {
             <MediaContainerWidthProvider width={currentItemWidth}>
               <Media
                 thumbnail
-                src={mediaItems[0]?.url}
+                src={
+                  mediaItems[0]?.url
+                    ? proxyImageUrlIfNeeded(mediaItems[0].url, entry.url || feed.siteUrl || "")
+                    : undefined
+                }
                 type={mediaItems[0]?.type || "photo"}
                 previewImageUrl={mediaItems[0]?.previewImageUrl}
                 className="size-full overflow-hidden"

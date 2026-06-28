@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { RelativeTime } from "~/components/ui/datetime"
 import { Media } from "~/components/ui/media/Media"
 import { useRouteParamsSelector } from "~/hooks/biz/useRouteParams"
+import { proxyImageUrlIfNeeded } from "~/lib/img-proxy"
 import { FeedIcon } from "~/modules/feed/feed-icon"
 import { FeedTitle } from "~/modules/feed/feed-title"
 
@@ -132,6 +133,7 @@ export function VideoItem({ entryId, translation }: UniversalItemProps) {
 }
 
 export function VideoItemStateLess({ entry, feed }: EntryItemStatelessProps) {
+  const referer = entry.url || feed.siteUrl || ""
   return (
     <div className="p-1.5">
       <div className="w-full">
@@ -139,7 +141,7 @@ export function VideoItemStateLess({ entry, feed }: EntryItemStatelessProps) {
           {entry.media?.[0] ? (
             <Media
               thumbnail
-              src={entry.media[0].url}
+              src={proxyImageUrlIfNeeded(entry.media[0].url, referer)}
               type={entry.media[0].type}
               previewImageUrl={entry.media[0].preview_image_url}
               className="aspect-video w-full shrink-0 rounded-md object-cover"

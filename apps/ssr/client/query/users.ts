@@ -98,16 +98,33 @@ export interface AuthProvider {
   icon64: string
   iconDark64?: string
 }
+
+const FALLBACK_PROVIDERS: Record<string, AuthProvider> = {
+  credential: {
+    id: "credential",
+    name: "Email",
+    color: "",
+    icon: "",
+    icon64: "",
+  },
+}
+
 const getTypedProviders = async () => {
   const providers = await getProviders()
   return providers.data as Record<string, AuthProvider>
 }
 export const useAuthProviders = () => {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["providers"],
     queryFn: async () => getTypedProviders(),
     initialData: getHydrateData(`betterAuth`) as LoginHydrateData,
+    select: (data) => {
+      if (!data || Object.keys(data).length === 0) return FALLBACK_PROVIDERS
+      return data
+    },
   })
+  // ponytail: select doesn't run when data===undefined (queryFn error + no initialData, e.g. /register has no SSR hydration)
+  return { ...query, data: query.data ?? FALLBACK_PROVIDERS }
 }
 
 export { getTypedProviders as getAuthProviders }

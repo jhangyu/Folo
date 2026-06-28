@@ -3,6 +3,7 @@ import { cn } from "@follow/utils/utils"
 
 import { RelativeTime } from "~/components/ui/datetime"
 import { Media } from "~/components/ui/media/Media"
+import { proxyImageUrlIfNeeded } from "~/lib/img-proxy"
 import { ListItem } from "~/modules/entry-column/templates/list-item-template"
 import { FeedIcon } from "~/modules/feed/feed-icon"
 import { FeedTitle } from "~/modules/feed/feed-title"
@@ -17,6 +18,7 @@ export function ArticleItem({ entryId, translation }: UniversalItemProps) {
 ArticleItem.wrapperClassName = cn(readableContentMaxWidth, "pl-4 pr-3")
 
 export function ArticleItemStateLess({ entry, feed }: EntryItemStatelessProps) {
+  const referer = entry.url || feed.siteUrl || ""
   return (
     <div className="group relative flex py-4">
       <FeedIcon target={feed} fallback className="mr-2 size-5" />
@@ -34,7 +36,7 @@ export function ArticleItemStateLess({ entry, feed }: EntryItemStatelessProps) {
       {entry.media?.[0] && (
         <Media
           thumbnail
-          src={entry.media[0].url}
+          src={proxyImageUrlIfNeeded(entry.media[0].url, referer)}
           type={entry.media[0].type}
           previewImageUrl={entry.media[0].preview_image_url}
           className="ml-2 size-20 shrink-0 overflow-hidden rounded"

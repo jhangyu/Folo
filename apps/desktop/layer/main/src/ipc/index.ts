@@ -6,6 +6,7 @@ import { AuthService } from "./services/auth"
 import { CliService } from "./services/cli"
 import { DebugService } from "./services/debug"
 import { DockService } from "./services/dock"
+import { ImageRefererService } from "./services/image-referer"
 import { IntegrationService } from "./services/integration"
 import { MenuService } from "./services/menu"
 import { ReaderService } from "./services/reader"
@@ -18,6 +19,7 @@ const services = createServices([
   CliService,
   DebugService,
   DockService,
+  ImageRefererService,
   MenuService,
   ReaderService,
   SettingService,

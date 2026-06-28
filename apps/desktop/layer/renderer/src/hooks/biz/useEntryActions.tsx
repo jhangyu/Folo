@@ -22,7 +22,6 @@ import {
 } from "~/atoms/readability"
 import { useIntegrationSettingValue } from "~/atoms/settings/integration"
 import { useShowSourceContent } from "~/atoms/source-content"
-import { ipcServices } from "~/lib/client"
 import { COMMAND_ID } from "~/modules/command/commands/id"
 import { getCommand, useRunCommandFn } from "~/modules/command/hooks/use-command"
 import { useCommandShortcuts } from "~/modules/command/hooks/use-command-binding"
@@ -48,10 +47,7 @@ export const toggleEntryReadability = async ({ id, url }: { id: string; url: str
       [id]: ReadabilityStatus.WAITING,
     })
     try {
-      await entrySyncServices.fetchEntryReadabilityContent(id, async () => {
-        const res = await ipcServices?.reader.readability({ url })
-        return res?.content
-      })
+      await entrySyncServices.fetchEntryReadabilityContent(id)
 
       setReadabilityStatus({
         [id]: ReadabilityStatus.SUCCESS,

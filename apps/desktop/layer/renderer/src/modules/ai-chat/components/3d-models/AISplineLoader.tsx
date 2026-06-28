@@ -1,12 +1,15 @@
 import { clamp, cn } from "@follow/utils"
 import Spline from "@splinetool/react-spline"
-import { useCallback, useRef } from "react"
+import type { Application, SPEObject } from "@splinetool/runtime"
+import { useCallback, useEffect, useRef } from "react"
 
 const resolvedAIIconUrl = "https://assets.folo.is/ai2.splinecode"
 
 export const AISplineLoader = ({ className }: { className?: string }) => {
   const containerRef = useRef<HTMLDivElement>(null)
-  const headRef = useRef<any>(null)
+  const headRef = useRef<SPEObject | null>(null)
+  const cleanupRef = useRef<(() => void) | null>(null)
+  const resetAnimationFrameRef = useRef<number | null>(null)
 
   // Angle conversion function: degrees to radians
   const degToRad = (degrees: number) => degrees * (Math.PI / 180)
@@ -41,7 +44,9 @@ export const AISplineLoader = ({ className }: { className?: string }) => {
   )
 
   const handleLoad = useCallback(
-    (app: any) => {
+    (app: Application) => {
+      cleanupRef.current?.()
+
       const head = app.findObjectByName("Folo Character_V3")
 
       if (!head) {
@@ -66,6 +71,11 @@ export const AISplineLoader = ({ className }: { className?: string }) => {
       const onMouseLeave = () => {
         if (!headRef.current) return
 
+        if (resetAnimationFrameRef.current != null) {
+          cancelAnimationFrame(resetAnimationFrameRef.current)
+          resetAnimationFrameRef.current = null
+        }
+
         // Smooth transition back to default position
         const resetAnimation = () => {
           if (!headRef.current) return
@@ -79,11 +89,12 @@ export const AISplineLoader = ({ className }: { className?: string }) => {
 
           // Continue animation if not fully returned to 0
           if (Math.abs(currentHeadX) > 0.01 || Math.abs(currentHeadY) > 0.01) {
-            requestAnimationFrame(resetAnimation)
+            resetAnimationFrameRef.current = requestAnimationFrame(resetAnimation)
           } else {
             // Complete reset to 0
             headRef.current.rotation.x = 0
             headRef.current.rotation.y = 0
+            resetAnimationFrameRef.current = null
           }
         }
 
@@ -99,18 +110,34 @@ export const AISplineLoader = ({ className }: { className?: string }) => {
       document.addEventListener("mouseleave", onMouseLeave)
       window.addEventListener("click", onClick)
 
-      return () => {
+      cleanupRef.current = () => {
         window.removeEventListener("pointermove", onMove)
         document.removeEventListener("mouseleave", onMouseLeave)
         window.removeEventListener("click", onClick)
+        if (resetAnimationFrameRef.current != null) {
+          cancelAnimationFrame(resetAnimationFrameRef.current)
+          resetAnimationFrameRef.current = null
+        }
+        if (headRef.current) {
+          headRef.current.rotation.x = 0
+          headRef.current.rotation.y = 0
+          headRef.current = null
+        }
       }
     },
     [calculateHeadRotation],
   )
 
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.()
+      cleanupRef.current = null
+    }
+  }, [])
+
   return (
     <div ref={containerRef} className={cn("size-16", className)}>
-      <Spline scene={resolvedAIIconUrl} onLoad={handleLoad} className="size-full" />
+      <Spline scene={resolvedAIIconUrl} onLoad={handleLoad} renderOnDemand className="size-full" />
     </div>
   )
 }

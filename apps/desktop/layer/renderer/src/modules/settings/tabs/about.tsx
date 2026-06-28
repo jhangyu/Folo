@@ -186,7 +186,7 @@ export const SettingAbout = () => {
               onClick={handleRendererVersionClick}
               className="inline-flex items-center rounded-full bg-fill-secondary px-3 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-fill-tertiary"
             >
-              <span className="mr-1.5 text-text-tertiary">Renderer</span>
+              <span className="mr-1.5 text-text-tertiary">{IN_ELECTRON ? "Renderer" : "Web"}</span>
               {rendererVersion}
             </button>
           )}

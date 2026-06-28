@@ -261,14 +261,16 @@ export function Login() {
                     }}
                     className="center relative w-full gap-2 rounded-xl border py-3 pl-5 font-semibold duration-200 hover:bg-material-medium"
                   >
-                    <img
-                      className={cn(
-                        "absolute left-9 h-5",
-                        !provider.iconDark64 &&
-                          "dark:brightness-[0.85] dark:hue-rotate-180 dark:invert",
-                      )}
-                      src={isDark ? provider.iconDark64 || provider.icon64 : provider.icon64}
-                    />
+                    {(isDark ? provider.iconDark64 || provider.icon64 : provider.icon64) && (
+                      <img
+                        className={cn(
+                          "absolute left-9 h-5",
+                          !provider.iconDark64 &&
+                            "dark:brightness-[0.85] dark:hue-rotate-180 dark:invert",
+                        )}
+                        src={isDark ? provider.iconDark64 || provider.icon64 : provider.icon64}
+                      />
+                    )}
                     <span>{t("login.continueWith", { provider: provider.name })}</span>
                     {lastMethod === key && (
                       <div className="absolute -right-2 -top-2 rounded-xl bg-accent px-2 py-0.5 text-sm text-white">

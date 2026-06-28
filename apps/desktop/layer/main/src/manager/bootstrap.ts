@@ -10,6 +10,7 @@ import { parse } from "cookie-es"
 import { app, BrowserWindow, net, protocol, session } from "electron"
 import { join } from "pathe"
 
+import { getImageReferer } from "~/lib/image-referer-registry"
 import { WindowManager } from "~/manager/window"
 
 import { isMacOS } from "../env"
@@ -78,6 +79,16 @@ export class BootstrapManager {
           url: details.url,
           headers: details.requestHeaders,
         })
+
+        const registeredReferer = getImageReferer(details.url)
+        if (registeredReferer) {
+          details.requestHeaders.Referer = registeredReferer
+          try {
+            details.requestHeaders.Origin = new URL(registeredReferer).origin
+          } catch {
+            /* invalid URL */
+          }
+        }
 
         callback({ cancel: false, requestHeaders: details.requestHeaders })
       })

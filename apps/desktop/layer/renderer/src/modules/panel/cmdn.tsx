@@ -32,7 +32,10 @@ const CmdNPanel = () => {
   })
 
   useLayoutEffect(() => {
-    ipcServices?.app.readClipboard().then((clipboardText) => {
+    const clipboardPromise = ipcServices
+      ? ipcServices.app.readClipboard()
+      : navigator.clipboard.readText().catch(() => "")
+    clipboardPromise.then((clipboardText) => {
       if (clipboardText) {
         form.setValue("url", clipboardText)
         form.control._setValid()

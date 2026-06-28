@@ -6,9 +6,13 @@ import { defineMetadata } from "../../../../src/meta-handler"
 
 const getTypedProviders = async () => {
   const apiFetch = createApiFetch()
-  const data = (await apiFetch("/better-auth/get-providers")) as Record<string, AuthProvider>
 
-  return data
+  try {
+    return (await apiFetch("/better-auth/get-providers")) as Record<string, AuthProvider>
+  } catch (error) {
+    console.warn("Failed to load auth providers for login metadata", error)
+    return {}
+  }
 }
 
 const meta = defineMetadata(async () => {

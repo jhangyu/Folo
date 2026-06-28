@@ -1,6 +1,9 @@
 import { FeedViewType } from "@follow/constants"
+import { WEB_BUILD } from "@follow/shared/constants"
+import { env } from "@follow/shared/env.desktop"
 import { useEntry } from "@follow/store/entry/hooks"
 import { getFeedById } from "@follow/store/feed/getter"
+import { getSelfHostedProxyUrl, imageRefererMatches } from "@follow/utils/img-proxy"
 import type { ComponentProps } from "react"
 import { useMemo } from "react"
 
@@ -11,6 +14,7 @@ import {
 } from "~/components/ui/markdown/context"
 import { Markdown } from "~/components/ui/markdown/Markdown"
 import type { MarkdownImage, MarkdownRenderActions } from "~/components/ui/markdown/types"
+import { useRegisterImageReferer } from "~/hooks/biz/useRegisterImageReferer"
 
 import { TimeStamp } from "./components/TimeStamp"
 import { EntryInfoContext } from "./context"
@@ -47,6 +51,8 @@ export function EntryContentMarkdownRenderer({
     }
   })
 
+  useRegisterImageReferer(entryId, feedId)
+
   const images: Record<string, MarkdownImage> = useMemo(() => entry?.images ?? {}, [entry])
   const onImageContextMenu = useImageContextMenu(entry?.url)
   const actions: MarkdownRenderActions = useMemo(() => {
@@ -63,6 +69,17 @@ export function EntryContentMarkdownRenderer({
         if (url?.startsWith(".") && entry?.url) return safeUrl(url, entry?.url)
 
         return url
+      },
+      proxyImageUrl(src: string) {
+        if (!WEB_BUILD) return src
+        const match = imageRefererMatches.find((r) => r.url.test(src))
+        if (!match) return src
+        const referer = entry?.url || getFeedById(feedId)?.siteUrl || match.referer
+        return getSelfHostedProxyUrl({
+          url: src,
+          referer,
+          proxyBase: `${env.VITE_API_URL}/image-proxy`,
+        })
       },
       ensureAndRenderTimeStamp,
       onImageContextMenu,

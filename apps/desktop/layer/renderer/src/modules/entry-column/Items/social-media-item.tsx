@@ -15,6 +15,7 @@ import { HTML } from "~/components/ui/markdown/HTML"
 import { Media } from "~/components/ui/media/Media"
 import { useEntryIsRead } from "~/hooks/biz/useAsRead"
 import { useRenderStyle } from "~/hooks/biz/useRenderStyle"
+import { proxyImageUrlIfNeeded } from "~/lib/img-proxy"
 import { jotaiStore } from "~/lib/jotai"
 import { parseSocialMedia } from "~/lib/parsers"
 import type { FeedIconEntry } from "~/modules/feed/feed-icon"
@@ -183,7 +184,7 @@ export function SocialMediaItemStateLess({ entry, feed }: EntryItemStatelessProp
               <Media
                 key={media.url}
                 thumbnail
-                src={media.url}
+                src={proxyImageUrlIfNeeded(media.url, entry.url || feed.siteUrl || "")}
                 type={media.type}
                 previewImageUrl={media.preview_image_url}
                 className="size-28 shrink-0 rounded object-cover"
