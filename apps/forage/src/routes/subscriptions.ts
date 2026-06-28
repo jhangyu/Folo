@@ -1,0 +1,611 @@
+import { and, asc, eq, inArray } from "drizzle-orm"
+import { XMLParser } from "fast-xml-parser"
+import { Hono } from "hono"
+import { z } from "zod"
+
+import type { SubscriptionInsert } from "../db"
+import { db, feedsTable, listsTable, subscriptionsTable, usersTable } from "../db"
+import { scheduleFeedRefresh } from "../lib/feed-crawler"
+import { generateSnowflakeId } from "../lib/id"
+import { parseRSSXML } from "../lib/rss-parser"
+import type { AuthVariables } from "../middleware"
+import { requireAuth } from "../middleware"
+
+const app = new Hono<{ Variables: AuthVariables }>()
+
+const FeedViewTypeSchema = z.number().int().min(0).max(5)
+
+// ── OPML helpers ─────────────────────────────────────────────────────────────
+
+interface OpmlOutline {
+  "@_title"?: string
+  "@_text"?: string
+  "@_xmlUrl"?: string
+  "@_htmlUrl"?: string
+  "@_category"?: string
+  "@_type"?: string
+  outline?: OpmlOutline | OpmlOutline[]
+}
+
+interface ParsedOpmlSubscription {
+  title: string
+  url: string
+  category: string
+  siteUrl?: string
+}
+
+function flattenOpmlOutlines(
+  outlines: OpmlOutline | OpmlOutline[],
+  defaultCategory = "",
+): ParsedOpmlSubscription[] {
+  const items = Array.isArray(outlines) ? outlines : [outlines]
+  const result: ParsedOpmlSubscription[] = []
+  for (const item of items) {
+    if (item["@_xmlUrl"]) {
+      result.push({
+        title: item["@_title"] ?? item["@_text"] ?? item["@_xmlUrl"],
+        url: item["@_xmlUrl"],
+        category: item["@_category"] ?? defaultCategory,
+        siteUrl: item["@_htmlUrl"],
+      })
+    } else if (item.outline) {
+      const folderCategory = item["@_title"] ?? item["@_text"] ?? ""
+      result.push(...flattenOpmlOutlines(item.outline, folderCategory))
+    }
+  }
+  return result
+}
+
+function escapeXmlAttr(str: string): string {
+  return str
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+}
+
+const OPML_PARSER = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" })
+const MAX_OPML_ITEMS = 1000
+
+// Apply auth to all routes
+app.use("/*", requireAuth)
+
+// GET /subscriptions — list subscriptions
+app.get("/", async (c) => {
+  const querySchema = z.object({
+    view: z.coerce.number().int().min(0).max(5).optional(),
+    userId: z.string().optional(),
+  })
+  const result = querySchema.safeParse(c.req.query())
+  if (!result.success) {
+    return c.json({ code: 400, message: "Invalid query parameters" }, 400)
+  }
+
+  const sessionUserId = c.get("session")!.user.id
+  const targetUserId = result.data.userId ?? sessionUserId
+
+  const conditions = [eq(subscriptionsTable.userId, targetUserId)]
+  if (targetUserId !== sessionUserId) {
+    conditions.push(eq(subscriptionsTable.isPrivate, false))
+  }
+  if (result.data.view !== undefined) {
+    conditions.push(eq(subscriptionsTable.view, result.data.view))
+  }
+
+  const rows = await db
+    .select()
+    .from(subscriptionsTable)
+    .leftJoin(feedsTable, eq(subscriptionsTable.feedId, feedsTable.id))
+    .leftJoin(listsTable, eq(subscriptionsTable.listId, listsTable.id))
+    .leftJoin(usersTable, eq(feedsTable.ownerUserId, usersTable.id))
+    .where(and(...conditions))
+    .orderBy(asc(subscriptionsTable.createdAt))
+    .execute()
+
+  const data = rows.map((row) => ({
+    userId: row.subscriptions.userId,
+    feedId: row.subscriptions.feedId,
+    view: row.subscriptions.view,
+    category: row.subscriptions.category ?? null,
+    title: row.subscriptions.title ?? null,
+    createdAt: row.subscriptions.createdAt,
+    isPrivate: row.subscriptions.isPrivate,
+    hideFromTimeline: row.subscriptions.hideFromTimeline ?? null,
+    feeds: row.feeds
+      ? {
+          type: "feed" as const,
+          id: row.feeds.id,
+          url: row.feeds.url,
+          title: row.feeds.title ?? null,
+          description: row.feeds.description ?? null,
+          siteUrl: row.feeds.siteUrl ?? null,
+          image: row.feeds.image ?? null,
+          errorMessage: row.feeds.errorMessage ?? null,
+          errorAt: row.feeds.errorAt ?? null,
+          ownerUserId: row.feeds.ownerUserId ?? null,
+          owner: row.users
+            ? {
+                id: row.users.id,
+                name: row.users.name,
+                handle: row.users.handle,
+                image: row.users.image,
+                bio: row.users.bio ?? "",
+                website: row.users.website ?? "",
+                socialLinks: row.users.socialLinks ?? {},
+              }
+            : null,
+        }
+      : null,
+  }))
+  return c.json({ code: 0, data })
+})
+
+// POST /subscriptions — subscribe to feed or list
+app.post("/", async (c) => {
+  const bodySchema = z.object({
+    url: z.string().optional(),
+    feedId: z.string().optional(),
+    listId: z.string().optional(),
+    view: FeedViewTypeSchema,
+    category: z.string().optional(),
+    isPrivate: z.boolean(),
+    hideFromTimeline: z.boolean().optional(),
+    title: z.string().optional(),
+    TOTPCode: z.string().optional(),
+  })
+  const body = await c.req.json().catch(() => ({}))
+  const result = bodySchema.safeParse(body)
+  if (!result.success) {
+    return c.json({ code: 400, message: "Invalid request body" }, 400)
+  }
+
+  const userId = c.get("session")!.user.id
+  const {
+    url,
+    feedId: reqFeedId,
+    listId,
+    view,
+    category,
+    isPrivate,
+    hideFromTimeline,
+    title,
+  } = result.data
+
+  const type: "feed" | "list" = listId ? "list" : "feed"
+  let targetFeedId: string | null = reqFeedId ?? null
+  const targetListId: string | null = listId ?? null
+
+  // Subscribe-by-URL: upsert feed if feedId not provided
+  if (type === "feed" && url && !targetFeedId) {
+    const existing = await db
+      .select({ id: feedsTable.id })
+      .from(feedsTable)
+      .where(eq(feedsTable.url, url))
+      .limit(1)
+      .execute()
+
+    if (existing.length > 0 && existing[0]) {
+      targetFeedId = existing[0].id
+    } else {
+      const newFeedId = generateSnowflakeId()
+
+      // Fetch RSS to get feed metadata
+      let feedTitle = title ?? null
+      let feedDescription: string | null = null
+      let feedSiteUrl: string | null = null
+      try {
+        const rssResponse = await fetch(url, {
+          headers: { "User-Agent": "Folo/1.0 RSS Reader" },
+          signal: AbortSignal.timeout(15000),
+        })
+        if (rssResponse.ok) {
+          const xml = await rssResponse.text()
+          const parsed = parseRSSXML(xml)
+          feedTitle = feedTitle || parsed.title || null
+          feedDescription = parsed.description || null
+          feedSiteUrl = parsed.siteUrl || null
+        }
+      } catch {
+        // RSS fetch failed, proceed with bare record
+      }
+
+      await db
+        .insert(feedsTable)
+        .values({
+          id: newFeedId,
+          url,
+          title: feedTitle,
+          description: feedDescription,
+          siteUrl: feedSiteUrl,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .execute()
+      targetFeedId = newFeedId
+    }
+  }
+
+  if (type === "feed" && !targetFeedId) {
+    return c.json({ code: 400, message: "feedId or url is required for feed subscription" }, 400)
+  }
+  if (type === "list" && !targetListId) {
+    return c.json({ code: 400, message: "listId is required for list subscription" }, 400)
+  }
+
+  const newSub: SubscriptionInsert = {
+    id: generateSnowflakeId(),
+    userId,
+    feedId: type === "feed" ? targetFeedId : null,
+    listId: type === "list" ? targetListId : null,
+    inboxId: null,
+    type,
+    view,
+    category: category ?? null,
+    isPrivate,
+    hideFromTimeline: hideFromTimeline ?? false,
+    title: title ?? null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  }
+
+  await db.insert(subscriptionsTable).values(newSub).onConflictDoNothing().execute()
+
+  if (targetFeedId) {
+    scheduleFeedRefresh(targetFeedId).catch((e) => console.error("scheduleFeedRefresh failed:", e))
+  }
+
+  // Return feed/list for client cache update
+  let feed = null
+  let list = null
+  if (targetFeedId) {
+    const f = await db
+      .select()
+      .from(feedsTable)
+      .where(eq(feedsTable.id, targetFeedId))
+      .limit(1)
+      .execute()
+    feed = f[0] ?? null
+  }
+  if (targetListId) {
+    const l = await db
+      .select()
+      .from(listsTable)
+      .where(eq(listsTable.id, targetListId))
+      .limit(1)
+      .execute()
+    list = l[0] ?? null
+  }
+
+  return c.json({
+    code: 0,
+    feed: feed ? { type: "feed" as const, ...feed } : null,
+    list,
+    unread: targetFeedId ? { [targetFeedId]: 0 } : {},
+  })
+})
+
+// PATCH /subscriptions — update subscription settings
+app.patch("/", async (c) => {
+  const bodySchema = z.object({
+    feedId: z.string().optional(),
+    listId: z.string().optional(),
+    view: FeedViewTypeSchema.optional(),
+    category: z.string().optional(),
+    isPrivate: z.boolean().optional(),
+    hideFromTimeline: z.boolean().optional(),
+    title: z.string().optional(),
+  })
+  const body = await c.req.json().catch(() => ({}))
+  const result = bodySchema.safeParse(body)
+  if (!result.success) {
+    return c.json({ code: 400, message: "Invalid request body" }, 400)
+  }
+
+  const userId = c.get("session")!.user.id
+  const { feedId, listId, view, category, isPrivate, hideFromTimeline, title } = result.data
+
+  if (!feedId && !listId) {
+    return c.json({ code: 400, message: "feedId or listId is required" }, 400)
+  }
+
+  const conditions = [eq(subscriptionsTable.userId, userId)]
+  if (feedId) conditions.push(eq(subscriptionsTable.feedId, feedId))
+  if (listId) conditions.push(eq(subscriptionsTable.listId, listId))
+
+  const updates: Record<string, unknown> = { updatedAt: new Date() }
+  if (view !== undefined) updates.view = view
+  if (category !== undefined) updates.category = category
+  if (isPrivate !== undefined) updates.isPrivate = isPrivate
+  if (hideFromTimeline !== undefined) updates.hideFromTimeline = hideFromTimeline
+  if (title !== undefined) updates.title = title
+
+  await db
+    .update(subscriptionsTable)
+    .set(updates)
+    .where(and(...conditions))
+    .execute()
+
+  return c.json({ code: 0, data: null })
+})
+
+// DELETE /subscriptions — unsubscribe
+app.delete("/", async (c) => {
+  const bodySchema = z.object({
+    feedIdList: z.array(z.string()).optional(),
+    listId: z.string().optional(),
+  })
+  const body = await c.req.json().catch(() => ({}))
+  const result = bodySchema.safeParse(body)
+  if (!result.success) {
+    return c.json({ code: 400, message: "Invalid request body" }, 400)
+  }
+
+  const userId = c.get("session")!.user.id
+  const { feedIdList, listId } = result.data
+
+  if (!feedIdList?.length && !listId) {
+    return c.json({ code: 400, message: "feedIdList or listId is required" }, 400)
+  }
+
+  const conditions = [eq(subscriptionsTable.userId, userId)]
+  if (feedIdList?.length) {
+    conditions.push(inArray(subscriptionsTable.feedId, feedIdList))
+  }
+  if (listId) {
+    conditions.push(eq(subscriptionsTable.listId, listId))
+  }
+
+  await db
+    .delete(subscriptionsTable)
+    .where(and(...conditions))
+    .execute()
+
+  return c.json({ code: 0, data: null })
+})
+
+// PATCH /subscriptions/batch — batch update subscriptions
+app.patch("/batch", async (c) => {
+  const bodySchema = z.object({
+    feedIds: z.array(z.string()).max(500),
+    category: z.string().nullable().optional(),
+    view: FeedViewTypeSchema,
+  })
+  const body = await c.req.json().catch(() => ({}))
+  const result = bodySchema.safeParse(body)
+  if (!result.success) {
+    return c.json({ code: 400, message: "Invalid request body" }, 400)
+  }
+
+  const userId = c.get("session")!.user.id
+  const { feedIds, category, view } = result.data
+
+  if (feedIds.length === 0) {
+    return c.json({ code: 0, data: null })
+  }
+
+  const updates: Record<string, unknown> = { view, updatedAt: new Date() }
+  if (category !== undefined) updates.category = category
+
+  await db
+    .update(subscriptionsTable)
+    .set(updates)
+    .where(and(eq(subscriptionsTable.userId, userId), inArray(subscriptionsTable.feedId, feedIds)))
+    .execute()
+
+  return c.json({ code: 0, data: null })
+})
+
+// POST /subscriptions/parse-opml — parse OPML from raw ArrayBuffer (no DB write)
+app.post("/parse-opml", async (c) => {
+  let buffer: ArrayBuffer
+  try {
+    buffer = await c.req.arrayBuffer()
+  } catch {
+    return c.json({ code: 400, message: "Failed to read request body" }, 400)
+  }
+
+  if (buffer.byteLength === 0) {
+    return c.json({ code: 400, message: "Empty OPML body" }, 400)
+  }
+
+  const xml = new TextDecoder("utf-8").decode(buffer)
+
+  let parsedXml: unknown
+  try {
+    parsedXml = OPML_PARSER.parse(xml)
+  } catch {
+    return c.json({ code: 400, message: "Invalid XML in OPML body" }, 400)
+  }
+
+  const opmlBody = (parsedXml as any)?.opml?.body
+  if (!opmlBody) {
+    return c.json({ code: 400, message: "Invalid OPML: missing <body> element" }, 400)
+  }
+
+  const outlines = opmlBody.outline
+  if (!outlines) {
+    return c.json({ code: 0, data: { subscriptions: [], remaining: 0 } })
+  }
+
+  const all = flattenOpmlOutlines(outlines)
+  const remaining = Math.max(0, all.length - MAX_OPML_ITEMS)
+  const subscriptions = all.slice(0, MAX_OPML_ITEMS)
+
+  return c.json({ code: 0, data: { subscriptions, remaining } })
+})
+
+// POST /subscriptions/import — import from FormData (file: Blob + items: JSON string of URLs)
+app.post("/import", async (c) => {
+  const userId = c.get("session")!.user.id
+
+  let formData: FormData
+  try {
+    formData = await c.req.formData()
+  } catch {
+    return c.json({ code: 400, message: "Failed to parse FormData" }, 400)
+  }
+
+  const fileField = formData.get("file")
+  if (!fileField || typeof fileField === "string") {
+    return c.json({ code: 400, message: "file field (Blob) is required" }, 400)
+  }
+
+  const xml = await (fileField as File).text()
+
+  let allSubs: ParsedOpmlSubscription[]
+  try {
+    const parsed = OPML_PARSER.parse(xml)
+    const body = (parsed as any)?.opml?.body
+    allSubs = body?.outline ? flattenOpmlOutlines(body.outline) : []
+  } catch {
+    return c.json({ code: 400, message: "Invalid OPML XML" }, 400)
+  }
+
+  // Parse selected URLs (if provided, only import those)
+  let selectedUrls: Set<string> | null = null
+  const itemsField = formData.get("items")
+  if (itemsField && typeof itemsField === "string") {
+    try {
+      const parsed = JSON.parse(itemsField)
+      if (Array.isArray(parsed)) selectedUrls = new Set(parsed as string[])
+    } catch {
+      return c.json({ code: 400, message: "items must be a valid JSON array of URLs" }, 400)
+    }
+  }
+
+  const toImport = selectedUrls ? allSubs.filter((s) => selectedUrls!.has(s.url)) : allSubs
+
+  const successfulItems: string[] = []
+  const conflictItems: string[] = []
+  const parsedErrorItems: string[] = []
+
+  for (const sub of toImport) {
+    try {
+      // 1. Upsert feed row (create if URL not known)
+      const newFeedId = generateSnowflakeId()
+      const feedRows = await db
+        .insert(feedsTable)
+        .values({
+          id: newFeedId,
+          url: sub.url,
+          title: sub.title,
+          siteUrl: sub.siteUrl ?? null,
+        })
+        .onConflictDoUpdate({
+          target: feedsTable.url,
+          set: { title: sub.title, updatedAt: new Date() },
+        })
+        .returning({ id: feedsTable.id })
+        .execute()
+
+      const feedId = feedRows[0]?.id ?? newFeedId
+
+      // 2. Check for existing subscription (conflict detection)
+      const existingSub = await db
+        .select({ id: subscriptionsTable.id })
+        .from(subscriptionsTable)
+        .where(and(eq(subscriptionsTable.userId, userId), eq(subscriptionsTable.feedId, feedId)))
+        .execute()
+
+      if (existingSub.length > 0) {
+        conflictItems.push(sub.url)
+        continue
+      }
+
+      // 3. Insert subscription
+      await db
+        .insert(subscriptionsTable)
+        .values({
+          id: generateSnowflakeId(),
+          userId,
+          feedId,
+          type: "feed",
+          view: 0,
+          category: sub.category || null,
+          isPrivate: false,
+        })
+        .execute()
+
+      successfulItems.push(sub.url)
+    } catch (err) {
+      console.error("OPML import error for", sub.url, err)
+      parsedErrorItems.push(sub.url)
+    }
+  }
+
+  return c.json({ code: 0, data: { successfulItems, conflictItems, parsedErrorItems } })
+})
+
+// GET /subscriptions/export?format=opml — export as OPML 2.0
+app.get("/export", async (c) => {
+  const querySchema = z.object({ format: z.literal("opml") })
+  const qResult = querySchema.safeParse(c.req.query())
+  if (!qResult.success) {
+    return c.json({ code: 400, message: "format=opml is required" }, 400)
+  }
+
+  const userId = c.get("session")!.user.id
+
+  const subs = await db
+    .select({
+      feedUrl: feedsTable.url,
+      feedTitle: feedsTable.title,
+      feedSiteUrl: feedsTable.siteUrl,
+      subTitle: subscriptionsTable.title,
+      category: subscriptionsTable.category,
+    })
+    .from(subscriptionsTable)
+    .innerJoin(feedsTable, eq(subscriptionsTable.feedId, feedsTable.id))
+    .where(and(eq(subscriptionsTable.userId, userId), eq(subscriptionsTable.type, "feed")))
+    .execute()
+
+  // Group by category
+  const byCategory = new Map<string, typeof subs>()
+  for (const sub of subs) {
+    const cat = sub.category ?? ""
+    if (!byCategory.has(cat)) byCategory.set(cat, [])
+    byCategory.get(cat)!.push(sub)
+  }
+
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<opml version="2.0">',
+    "  <head>",
+    "    <title>Folo Subscriptions</title>",
+    `    <dateCreated>${new Date().toUTCString()}</dateCreated>`,
+    "  </head>",
+    "  <body>",
+  ]
+
+  for (const [category, catSubs] of byCategory) {
+    const renderOutline = (sub: (typeof subs)[0], indent: string) => {
+      const title = escapeXmlAttr(sub.subTitle ?? sub.feedTitle ?? sub.feedUrl)
+      const xmlUrl = escapeXmlAttr(sub.feedUrl)
+      const htmlUrl = escapeXmlAttr(sub.feedSiteUrl ?? "")
+      return `${indent}<outline type="rss" text="${title}" title="${title}" xmlUrl="${xmlUrl}" htmlUrl="${htmlUrl}"/>`
+    }
+
+    if (category) {
+      lines.push(
+        `    <outline text="${escapeXmlAttr(category)}" title="${escapeXmlAttr(category)}">`,
+      )
+      for (const sub of catSubs) lines.push(renderOutline(sub, "      "))
+      lines.push("    </outline>")
+    } else {
+      for (const sub of catSubs) lines.push(renderOutline(sub, "    "))
+    }
+  }
+
+  lines.push("  </body>", "</opml>")
+
+  return c.json({
+    code: 0,
+    data: {
+      content: lines.join("\n"),
+      filename: "subscriptions.opml",
+      contentType: "text/xml",
+    },
+  })
+})
+
+export const subscriptionsRoute = app

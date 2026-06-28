@@ -1,0 +1,40 @@
+{
+  "name": "forage",
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit",
+    "build:bundle": "node esbuild.config.mjs",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@follow-app/readability": "workspace:*",
+    "@hono/node-server": "1.13.8",
+    "better-auth": "1.5.5",
+    "dotenv": "16.5.0",
+    "drizzle-orm": "0.45.1",
+    "fast-xml-parser": "5.9.3",
+    "hono": "4.12.1",
+    "hono-rate-limiter": "^0.4.0",
+    "pathe": "2.0.3",
+    "pg": "8.16.2",
+    "pg-boss": "12.22.0",
+    "redis": "^4.7.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "25.2.3",
+    "@types/pg": "8.11.14",
+    "drizzle-kit": "0.31.1",
+    "esbuild": "0.28.1",
+    "tsx": "4.21.0",
+    "typescript": "catalog:"
+  }
+}

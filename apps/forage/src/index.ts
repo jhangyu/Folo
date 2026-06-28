@@ -1,0 +1,127 @@
+import { serve } from "@hono/node-server"
+import { serveStatic } from "@hono/node-server/serve-static"
+import type { Context } from "hono"
+import { Hono } from "hono"
+import { logger } from "hono/logger"
+import { rateLimiter } from "hono-rate-limiter"
+
+import { env } from "./env"
+import { startBoss } from "./lib/boss"
+import { registerFeedCrawler } from "./lib/feed-crawler"
+import { authMiddleware, corsMiddleware, errorHandler, notFoundHandler } from "./middleware"
+import { actionsRoute } from "./routes/actions"
+import { authRoute } from "./routes/auth"
+import { categoriesRoute } from "./routes/categories"
+import { collectionsRoute } from "./routes/collections"
+import { discoverRoute } from "./routes/discover"
+import { entriesRoute } from "./routes/entries"
+import { feedsRoute } from "./routes/feeds"
+import { imageProxyRoute } from "./routes/image-proxy"
+import { inboxesRoute } from "./routes/inboxes"
+import { listsRoute } from "./routes/lists"
+import { messagingRoute } from "./routes/messaging"
+import { profilesRoute } from "./routes/profiles"
+import { readsRoute } from "./routes/reads"
+import { settingsRoute } from "./routes/settings"
+import { subscriptionsRoute } from "./routes/subscriptions"
+import { trendingRoute } from "./routes/trending"
+import { uploadRoute } from "./routes/upload"
+
+const app = new Hono()
+
+// Global middleware
+app.use("*", corsMiddleware)
+app.use("*", logger())
+
+// Rate limiting — applied after CORS, before auth and route mounts
+// Only trust x-forwarded-for when the request originates from a known proxy IP
+// (configured via TRUSTED_PROXY_IPS). Fall back to the raw socket address.
+const getClientIp = (c: Context): string => {
+  const req = (c.env as { incoming?: { socket?: { remoteAddress?: string } } }).incoming
+  const socketIp = req?.socket?.remoteAddress ?? ""
+
+  const trustedProxies = env.TRUSTED_PROXY_IPS
+  if (socketIp && trustedProxies.length > 0 && trustedProxies.includes(socketIp)) {
+    const forwarded = c.req.header("x-forwarded-for")
+    const firstIp = forwarded?.split(",")[0]?.trim()
+    if (firstIp) return firstIp
+  }
+
+  return socketIp || "anonymous"
+}
+
+app.use(
+  "/better-auth/*",
+  rateLimiter({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    limit: 100,
+    keyGenerator: getClientIp,
+  }),
+)
+app.use(
+  "*",
+  rateLimiter({
+    windowMs: 60 * 1000, // 1 minute
+    limit: 200,
+    keyGenerator: getClientIp,
+  }),
+)
+
+// Image proxy — before auth (public, no login required)
+app.route("/image-proxy", imageProxyRoute)
+
+app.use("*", authMiddleware)
+
+// Static file serving
+app.use("/uploads/*", serveStatic({ root: "./data" }))
+
+// Mount route modules
+app.route("/better-auth", authRoute)
+app.route("/feeds", feedsRoute)
+app.route("/subscriptions", subscriptionsRoute)
+app.route("/categories", categoriesRoute)
+app.route("/lists", listsRoute)
+app.route("/entries", entriesRoute)
+app.route("/reads", readsRoute)
+app.route("/collections", collectionsRoute)
+app.route("/actions", actionsRoute)
+app.route("/inboxes", inboxesRoute)
+app.route("/discover", discoverRoute)
+app.route("/trending", trendingRoute)
+app.route("/profiles", profilesRoute)
+app.route("/settings", settingsRoute)
+app.route("/upload", uploadRoute)
+app.route("/messaging", messagingRoute)
+
+// Health check
+app.get("/health", (c) => c.json({ status: "ok", timestamp: new Date().toISOString() }))
+
+// Stub routes — analytics/tracking/wallet endpoints that production has but self-hosted doesn't need
+app.post("/data/g", (c) => c.json({ ok: true }))
+app.get("/wallets", (c) => c.json({}))
+app.post("/e/", (c) => c.json({ status: 1 }))
+app.post("/decide/", (c) => c.json({ featureFlags: {} }))
+app.post("/batch/", (c) => c.json({ status: 1 }))
+
+// Error handling
+app.onError(errorHandler)
+app.notFound(notFoundHandler)
+
+startBoss()
+  .then(() => registerFeedCrawler())
+  .then(() => console.info("feed crawler registered"))
+  .catch((err) => console.error("pg-boss/crawler start failed:", err))
+
+// Start server
+serve(
+  {
+    fetch: app.fetch,
+    port: env.PORT,
+  },
+  (info) => {
+    console.info(`🚀 Server running at http://localhost:${info.port}`)
+    console.info(`   Environment: ${env.NODE_ENV}`)
+  },
+)
+
+export default app

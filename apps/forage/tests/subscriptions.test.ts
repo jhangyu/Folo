@@ -1,0 +1,493 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { auth } from "../src/auth"
+import { db } from "../src/db"
+import app from "../src/index"
+import { makeJsonRequest, makeRequest, TEST_SESSION } from "./helpers"
+
+const TEST_COOKIE = "better-auth.session_token=test-session-token"
+
+beforeEach(() => {
+  vi.mocked(auth.api.getSession).mockResolvedValue(null)
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /subscriptions
+// ─────────────────────────────────────────────────────────────────────────────
+describe("GET /subscriptions — List subscriptions (filtered by view/userId)", () => {
+  it("happy path — returns subscription list", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockRow = {
+      subscriptions: {
+        id: "sub_1",
+        userId: "user_1",
+        feedId: "feed_1",
+        listId: null,
+        inboxId: null,
+        type: "feed",
+        view: 0,
+        title: null,
+        category: null,
+        isPrivate: false,
+        hideFromTimeline: null,
+        createdAt: new Date("2025-11-26T23:31:10.183Z"),
+        updatedAt: new Date("2025-11-26T23:31:10.183Z"),
+      },
+      feeds: {
+        id: "feed_1",
+        url: "https://example.com/feed.xml",
+        title: "Example Feed",
+        description: null,
+        image: null,
+        siteUrl: null,
+        ownerUserId: "owner1",
+        errorAt: null,
+        errorMessage: null,
+        subscriptionCount: 0,
+        updatesPerWeek: null,
+        latestEntryPublishedAt: null,
+        tipUserIds: null,
+        updatedAt: new Date(),
+        createdAt: new Date(),
+      },
+      lists: null,
+      users: {
+        id: "owner1",
+        name: "Owner",
+        handle: "owner",
+        image: null,
+        bio: "",
+        website: "",
+        socialLinks: {},
+      },
+    }
+    vi.mocked(db.execute).mockResolvedValueOnce([mockRow] as any)
+    const { status, body } = await makeJsonRequest("GET", "/subscriptions", {
+      auth: true,
+      query: { view: "0" },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(Array.isArray(body.data)).toBe(true)
+    expect(body.data).toHaveLength(1)
+    const item = body.data[0]
+    expect(item).toMatchObject({
+      userId: "user_1",
+      feedId: "feed_1",
+      view: 0,
+      category: null,
+      title: null,
+      isPrivate: false,
+      hideFromTimeline: null,
+      feeds: {
+        type: "feed",
+        id: "feed_1",
+        url: "https://example.com/feed.xml",
+        title: "Example Feed",
+        description: null,
+        siteUrl: null,
+        image: null,
+        errorMessage: null,
+        errorAt: null,
+        ownerUserId: "owner1",
+      },
+    })
+    expect(body.data[0].feeds.owner).toEqual({
+      id: "owner1",
+      name: "Owner",
+      handle: "owner",
+      image: null,
+      bio: "",
+      website: "",
+      socialLinks: {},
+    })
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("GET", "/subscriptions")
+    expect(status).toBe(401)
+  })
+
+  it("validation error — view out of range", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("GET", "/subscriptions", {
+      auth: true,
+      query: { view: "99" },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid query parameters" })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /subscriptions
+// ─────────────────────────────────────────────────────────────────────────────
+describe("POST /subscriptions — Subscribe to a feed or list", () => {
+  it("happy path — subscribe by feedId", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockFeed = {
+      id: "feed_abc123",
+      url: "https://example.com/feed.xml",
+      title: "Test Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([mockFeed] as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.feed).toBeDefined()
+    expect(body.feed.type).toBe("feed")
+    expect(body.list).toBeNull()
+    expect(body.unread).toEqual({ feed_abc123: 0 })
+  })
+
+  it("happy path — subscribe by URL with category", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockFeed = {
+      id: "feed_new",
+      url: "https://example.com/feed.xml",
+      title: "Example Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([mockFeed] as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: {
+        url: "https://example.com/feed.xml",
+        view: 1,
+        isPrivate: true,
+        category: "Tech",
+        title: "Example Feed",
+      },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(body.feed).toBeDefined()
+    expect(body.feed.type).toBe("feed")
+    expect(body.list).toBeNull()
+    expect(Object.values(body.unread)).toEqual([0])
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("POST", "/subscriptions", {
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false },
+    })
+    expect(status).toBe(401)
+  })
+
+  it("validation error — missing required field `view`", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", isPrivate: false },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+
+  it("validation error — missing required field `isPrivate`", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0 },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH /subscriptions
+// ─────────────────────────────────────────────────────────────────────────────
+describe("PATCH /subscriptions — Update subscription settings", () => {
+  it("happy path — update category and view", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 2, category: "Science" },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+  })
+
+  it("happy path — update list subscription title", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
+      auth: true,
+      body: { listId: "list_xyz789", title: "My Custom Title", isPrivate: true },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("PATCH", "/subscriptions", {
+      body: { feedId: "feed_abc123", view: 2 },
+    })
+    expect(status).toBe(401)
+  })
+
+  it("validation error — view out of valid range", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 6 },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DELETE /subscriptions
+// ─────────────────────────────────────────────────────────────────────────────
+describe("DELETE /subscriptions — Unsubscribe from feed(s) or list", () => {
+  it("happy path — unsubscribe from single feed", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("DELETE", "/subscriptions", {
+      auth: true,
+      body: { feedIdList: ["feed_abc123"] },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+  })
+
+  it("happy path — unsubscribe from list", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("DELETE", "/subscriptions", {
+      auth: true,
+      body: { listId: "list_xyz789" },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("DELETE", "/subscriptions", {
+      body: { feedIdList: ["feed_abc123"] },
+    })
+    expect(status).toBe(401)
+  })
+
+  it("validation error — feedIdList must be array of strings", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("DELETE", "/subscriptions", {
+      auth: true,
+      body: { feedIdList: [123, 456] },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH /subscriptions/batch
+// ─────────────────────────────────────────────────────────────────────────────
+describe("PATCH /subscriptions/batch — Batch update multiple subscriptions", () => {
+  it("happy path — batch update category and view", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions/batch", {
+      auth: true,
+      body: { feedIds: ["feed_1", "feed_2", "feed_3"], category: "Technology", view: 0 },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+  })
+
+  it("happy path — batch update with null category (clear category)", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions/batch", {
+      auth: true,
+      body: { feedIds: ["feed_1", "feed_2"], category: null, view: 1 },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("PATCH", "/subscriptions/batch", {
+      body: { feedIds: ["feed_1"], view: 0 },
+    })
+    expect(status).toBe(401)
+  })
+
+  it("validation error — feedIds exceeds max of 500", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions/batch", {
+      auth: true,
+      body: {
+        feedIds: Array.from({ length: 501 }, (_, i) => `feed_${i}`),
+        view: 0,
+      },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+
+  it("validation error — missing required field `view`", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions/batch", {
+      auth: true,
+      body: { feedIds: ["feed_1"] },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /subscriptions/parse-opml
+// ─────────────────────────────────────────────────────────────────────────────
+describe("POST /subscriptions/parse-opml — Parse OPML file (raw ArrayBuffer) and return parsed subscriptions", () => {
+  it("happy path — valid OPML ArrayBuffer parsed successfully", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const opml = `<?xml version="1.0"?><opml version="2.0"><head><title>T</title></head><body><outline type="rss" text="Feed A" title="Feed A" xmlUrl="https://a.com/feed.xml" htmlUrl="https://a.com"/></body></opml>`
+    const buf = new TextEncoder().encode(opml).buffer
+    const res = await app.request("/subscriptions/parse-opml", {
+      method: "POST",
+      body: buf,
+      headers: { "content-type": "application/xml", cookie: TEST_COOKIE },
+    })
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        subscriptions: expect.any(Array),
+        remaining: expect.any(Number),
+      }),
+    })
+    expect(body.data.subscriptions[0].url).toBe("https://a.com/feed.xml")
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("POST", "/subscriptions/parse-opml", {
+      headers: { "Content-Type": "application/octet-stream" },
+      body: "<opml>...</opml>",
+    })
+    expect(status).toBe(401)
+  })
+
+  it("validation error — empty body", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const res = await makeRequest("POST", "/subscriptions/parse-opml", {
+      auth: true,
+      headers: { "Content-Type": "application/octet-stream" },
+    })
+    expect(res.status).toBe(400)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /subscriptions/import
+// ─────────────────────────────────────────────────────────────────────────────
+describe("POST /subscriptions/import — Import subscriptions from OPML (FormData with file + selected items)", () => {
+  it("happy path — import selected OPML items", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const formData = new FormData()
+    formData.append("file", new Blob(["<opml/>"], { type: "text/xml" }), "subscriptions.opml")
+    formData.append("items", JSON.stringify(["https://example.com/feed.xml"]))
+    const res = await makeRequest("POST", "/subscriptions/import", {
+      auth: true,
+      body: formData,
+    })
+    const body = await res.json().catch(() => null)
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        successfulItems: expect.any(Array),
+        conflictItems: expect.any(Array),
+        parsedErrorItems: expect.any(Array),
+      }),
+    })
+  })
+
+  it("auth failure — no session token", async () => {
+    const formData = new FormData()
+    formData.append("file", new Blob(["<opml/>"], { type: "text/xml" }), "subscriptions.opml")
+    formData.append("items", JSON.stringify([]))
+    const res = await makeRequest("POST", "/subscriptions/import", {
+      body: formData,
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it("validation error — missing `file` field in FormData", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const formData = new FormData()
+    formData.append("items", JSON.stringify(["https://example.com/feed.xml"]))
+    const res = await makeRequest("POST", "/subscriptions/import", {
+      auth: true,
+      body: formData,
+    })
+    expect(res.status).toBe(400)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /subscriptions/export
+// ─────────────────────────────────────────────────────────────────────────────
+describe("GET /subscriptions/export — Export subscriptions as OPML file", () => {
+  it("happy path — export with format=opml", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("GET", "/subscriptions/export", {
+      auth: true,
+      query: { format: "opml" },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        filename: "subscriptions.opml",
+        contentType: "text/xml",
+      }),
+    })
+  })
+
+  it("auth failure — no session token", async () => {
+    const { status } = await makeJsonRequest("GET", "/subscriptions/export", {
+      query: { format: "opml" },
+    })
+    expect(status).toBe(401)
+  })
+
+  it("validation error — missing format param", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("GET", "/subscriptions/export", {
+      auth: true,
+      query: {},
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "format=opml is required" })
+  })
+
+  it("validation error — unsupported format value", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("GET", "/subscriptions/export", {
+      auth: true,
+      query: { format: "json" },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "format=opml is required" })
+  })
+})
