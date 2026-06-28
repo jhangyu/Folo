@@ -10,6 +10,8 @@ import { startBoss } from "./lib/boss"
 import { registerFeedCrawler } from "./lib/feed-crawler"
 import { authMiddleware, corsMiddleware, errorHandler, notFoundHandler } from "./middleware"
 import { actionsRoute } from "./routes/actions"
+import { aiRoute } from "./routes/ai"
+import { aiTaskRoute } from "./routes/ai-task"
 import { authRoute } from "./routes/auth"
 import { categoriesRoute } from "./routes/categories"
 import { collectionsRoute } from "./routes/collections"
@@ -22,7 +24,9 @@ import { listsRoute } from "./routes/lists"
 import { messagingRoute } from "./routes/messaging"
 import { profilesRoute } from "./routes/profiles"
 import { readsRoute } from "./routes/reads"
+import { rsshubRoute } from "./routes/rsshub"
 import { settingsRoute } from "./routes/settings"
+import { statusRoute } from "./routes/status"
 import { subscriptionsRoute } from "./routes/subscriptions"
 import { trendingRoute } from "./routes/trending"
 import { uploadRoute } from "./routes/upload"
@@ -92,6 +96,10 @@ app.route("/profiles", profilesRoute)
 app.route("/settings", settingsRoute)
 app.route("/upload", uploadRoute)
 app.route("/messaging", messagingRoute)
+app.route("/status", statusRoute)
+app.route("/rsshub", rsshubRoute)
+app.route("/ai/task", aiTaskRoute)
+app.route("/ai", aiRoute)
 
 // Health check
 app.get("/health", (c) => c.json({ status: "ok", timestamp: new Date().toISOString() }))
@@ -102,6 +110,9 @@ app.get("/wallets", (c) => c.json({ code: 0, data: [] }))
 app.post("/e/", (c) => c.json({ status: 1 }))
 app.post("/decide/", (c) => c.json({ featureFlags: {} }))
 app.post("/batch/", (c) => c.json({ status: 1 }))
+app.all("/flags/*", (c) => c.json({ featureFlags: {} }))
+app.all("/static/*", (c) => c.text(""))
+app.all("/array/*", (c) => c.json({}))
 
 // Error handling
 app.onError(errorHandler)

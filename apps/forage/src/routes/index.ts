@@ -18,3 +18,9 @@ export { messagingRoute } from "./messaging"
 export { profilesRoute } from "./profiles"
 export { settingsRoute } from "./settings"
 export { uploadRoute } from "./upload"
+
+// New routes (phase3-stubs integration)
+export { aiRoute } from "./ai"
+export { aiTaskRoute } from "./ai-task"
+export { rsshubRoute } from "./rsshub"
+export { statusRoute } from "./status"
