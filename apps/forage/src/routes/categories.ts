@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, isNotNull } from "drizzle-orm"
 import { Hono } from "hono"
 import { z } from "zod"
 
@@ -13,6 +13,30 @@ app.use("/*", requireAuth)
 const patchBodySchema = z.object({
   feedIdList: z.array(z.string()).max(500),
   category: z.string(),
+})
+
+app.get("/", async (c) => {
+  const userId = c.get("session")!.user.id
+  const viewParam = c.req.query("view")
+
+  const viewNumber = viewParam ? Number(viewParam) : Number.NaN
+  const viewCondition = !Number.isNaN(viewNumber)
+    ? eq(subscriptionsTable.view, viewNumber)
+    : undefined
+
+  const rows = await db
+    .selectDistinct({ category: subscriptionsTable.category })
+    .from(subscriptionsTable)
+    .where(
+      and(
+        eq(subscriptionsTable.userId, userId),
+        isNotNull(subscriptionsTable.category),
+        viewCondition,
+      ),
+    )
+    .execute()
+
+  return c.json({ code: 0, data: rows.map((r) => r.category).filter(Boolean) })
 })
 
 app.patch("/", async (c) => {

@@ -96,8 +96,8 @@ discoverApp.get("/rsshub", async (c) => {
   return c.json(data)
 })
 
-// GET /discover/rsshub-route — get specific RSSHub route details
-discoverApp.get("/rsshub-route", async (c) => {
+// GET /discover/rsshub/route — get specific RSSHub route details
+discoverApp.get("/rsshub/route", async (c) => {
   const querySchema = z.object({ route: z.string().max(500) })
   const result = querySchema.safeParse(c.req.query())
   if (!result.success) {

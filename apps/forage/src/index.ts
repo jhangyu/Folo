@@ -98,7 +98,7 @@ app.get("/health", (c) => c.json({ status: "ok", timestamp: new Date().toISOStri
 
 // Stub routes — analytics/tracking/wallet endpoints that production has but self-hosted doesn't need
 app.post("/data/g", (c) => c.json({ ok: true }))
-app.get("/wallets", (c) => c.json({}))
+app.get("/wallets", (c) => c.json({ code: 0, data: [] }))
 app.post("/e/", (c) => c.json({ status: 1 }))
 app.post("/decide/", (c) => c.json({ featureFlags: {} }))
 app.post("/batch/", (c) => c.json({ status: 1 }))

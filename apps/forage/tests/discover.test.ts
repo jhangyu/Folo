@@ -111,26 +111,26 @@ describe("GET /discover/rsshub", () => {
 })
 
 // ---------------------------------------------------------------------------
-// GET /discover/rsshub-route — get specific RSSHub route details (public)
+// GET /discover/rsshub/route — get specific RSSHub route details (public)
 // ---------------------------------------------------------------------------
 
-describe("GET /discover/rsshub-route", () => {
+describe("GET /discover/rsshub/route", () => {
   it("happy path — returns route definition for a valid RSSHub route", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub-route", {
+    const { status } = await makeJsonRequest("GET", "/discover/rsshub/route", {
       query: { route: "/github/trending/daily/javascript" },
     })
     expect(status).toBe(200)
   })
 
   it("happy path — returns route definition for a namespace root route", async () => {
-    const { status } = await makeJsonRequest("GET", "/discover/rsshub-route", {
+    const { status } = await makeJsonRequest("GET", "/discover/rsshub/route", {
       query: { route: "/twitter/user/:id" },
     })
     expect(status).toBe(200)
   })
 
   it("validation error — missing route query param returns 400", async () => {
-    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub-route", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub/route", {
       query: {},
     })
     expect(status).toBe(400)
@@ -138,7 +138,7 @@ describe("GET /discover/rsshub-route", () => {
   })
 
   it("validation error — route exceeding 500 chars returns 400", async () => {
-    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub-route", {
+    const { status, body } = await makeJsonRequest("GET", "/discover/rsshub/route", {
       query: { route: "/".repeat(501) },
     })
     expect(status).toBe(400)

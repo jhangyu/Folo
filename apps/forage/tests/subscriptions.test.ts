@@ -448,46 +448,17 @@ describe("POST /subscriptions/import — Import subscriptions from OPML (FormDat
 // GET /subscriptions/export
 // ─────────────────────────────────────────────────────────────────────────────
 describe("GET /subscriptions/export — Export subscriptions as OPML file", () => {
-  it("happy path — export with format=opml", async () => {
+  it("happy path — returns raw OPML XML", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    const { status, body } = await makeJsonRequest("GET", "/subscriptions/export", {
-      auth: true,
-      query: { format: "opml" },
-    })
-    expect(status).toBe(200)
-    expect(body).toMatchObject({
-      code: 0,
-      data: expect.objectContaining({
-        filename: "subscriptions.opml",
-        contentType: "text/xml",
-      }),
-    })
+    const res = await makeRequest("GET", "/subscriptions/export", { auth: true })
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toMatch(/text\/xml/)
+    const text = await res.text()
+    expect(text).toContain("<opml")
   })
 
   it("auth failure — no session token", async () => {
-    const { status } = await makeJsonRequest("GET", "/subscriptions/export", {
-      query: { format: "opml" },
-    })
-    expect(status).toBe(401)
-  })
-
-  it("validation error — missing format param", async () => {
-    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    const { status, body } = await makeJsonRequest("GET", "/subscriptions/export", {
-      auth: true,
-      query: {},
-    })
-    expect(status).toBe(400)
-    expect(body).toMatchObject({ code: 400, message: "format=opml is required" })
-  })
-
-  it("validation error — unsupported format value", async () => {
-    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    const { status, body } = await makeJsonRequest("GET", "/subscriptions/export", {
-      auth: true,
-      query: { format: "json" },
-    })
-    expect(status).toBe(400)
-    expect(body).toMatchObject({ code: 400, message: "format=opml is required" })
+    const res = await makeRequest("GET", "/subscriptions/export")
+    expect(res.status).toBe(401)
   })
 })

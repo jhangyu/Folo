@@ -1,27 +1,13 @@
 import { CarbonInfinitySymbol } from "@follow/components/icons/infinify.jsx"
 import { Button, MotionButtonBase } from "@follow/components/ui/button/index.js"
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@follow/components/ui/form/index.js"
-import { Input } from "@follow/components/ui/input/Input.js"
 import { Label } from "@follow/components/ui/label/index.jsx"
-import { RadioGroup, RadioGroupItem } from "@follow/components/ui/radio-group/motion.js"
 import { Slider } from "@follow/components/ui/slider/index.js"
 import { exportDB } from "@follow/database/db"
 import { ELECTRON_BUILD } from "@follow/shared/constants"
 import { env } from "@follow/shared/env.desktop"
-import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery } from "@tanstack/react-query"
-import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
-import { z } from "zod"
 
 import { setGeneralSetting, useGeneralSettingValue } from "~/atoms/settings/general"
 import { useDialog, useModalStack } from "~/components/ui/modal/stacked/hooks"
@@ -113,85 +99,21 @@ export const SettingDataControl = () => {
   )
 }
 
-const exportFeedFormSchema = z.object({
-  rsshubUrl: z.string().url().optional(),
-  folderMode: z.enum(["view", "category"]),
-})
-
 const ExportFeedsForm = () => {
   const { t } = useTranslation("settings")
 
-  const form = useForm<z.infer<typeof exportFeedFormSchema>>({
-    resolver: zodResolver(exportFeedFormSchema),
-    defaultValues: {
-      folderMode: "view",
-    },
-  })
-
-  function onSubmit(values: z.infer<typeof exportFeedFormSchema>) {
+  function handleExport() {
     const link = document.createElement("a")
     const exportUrl = new URL(`${env.VITE_API_URL}/subscriptions/export`)
-    exportUrl.searchParams.append("folderMode", values.folderMode)
-    if (values.rsshubUrl) {
-      exportUrl.searchParams.append("RSSHubURL", values.rsshubUrl)
-    }
     link.href = exportUrl.toString()
-    link.download = "follow.opml"
+    link.download = "subscriptions.opml"
     link.click()
   }
 
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 text-sm">
-        <FormField
-          control={form.control}
-          name="rsshubUrl"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t("general.export.rsshub_url.label")}</FormLabel>
-              <FormControl>
-                <Input type="url" placeholder="https://rsshub.app" {...field} />
-              </FormControl>
-              <FormDescription>{t("general.export.rsshub_url.description")}</FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="folderMode"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t("general.export.folder_mode.label")}</FormLabel>
-              <FormControl>
-                <RadioGroup
-                  value={field.value}
-                  onValueChange={(value) => {
-                    field.onChange(value)
-                  }}
-                >
-                  <div className="flex gap-4">
-                    <RadioGroupItem
-                      label={t("general.export.folder_mode.option.view")}
-                      value="view"
-                    />
-                    <RadioGroupItem
-                      label={t("general.export.folder_mode.option.category")}
-                      value="category"
-                    />
-                  </div>
-                </RadioGroup>
-              </FormControl>
-              <FormDescription>{t("general.export.folder_mode.description")}</FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <div className="flex justify-end">
-          <Button type="submit">{t("ok", { ns: "common" })}</Button>
-        </div>
-      </form>
-    </Form>
+    <div className="flex justify-end">
+      <Button onClick={handleExport}>{t("ok", { ns: "common" })}</Button>
+    </div>
   )
 }
 

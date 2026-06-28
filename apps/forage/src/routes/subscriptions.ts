@@ -536,14 +536,8 @@ app.post("/import", async (c) => {
   return c.json({ code: 0, data: { successfulItems, conflictItems, parsedErrorItems } })
 })
 
-// GET /subscriptions/export?format=opml — export as OPML 2.0
+// GET /subscriptions/export — export as OPML 2.0
 app.get("/export", async (c) => {
-  const querySchema = z.object({ format: z.literal("opml") })
-  const qResult = querySchema.safeParse(c.req.query())
-  if (!qResult.success) {
-    return c.json({ code: 400, message: "format=opml is required" }, 400)
-  }
-
   const userId = c.get("session")!.user.id
 
   const subs = await db
@@ -598,12 +592,11 @@ app.get("/export", async (c) => {
 
   lines.push("  </body>", "</opml>")
 
-  return c.json({
-    code: 0,
-    data: {
-      content: lines.join("\n"),
-      filename: "subscriptions.opml",
-      contentType: "text/xml",
+  const opml = lines.join("\n")
+  return new Response(opml, {
+    headers: {
+      "Content-Type": "text/xml; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="subscriptions.opml"',
     },
   })
 })

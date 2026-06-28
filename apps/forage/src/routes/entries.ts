@@ -683,6 +683,7 @@ app.post("/tags/query", requireAuth, async (c) => {
 app.get("/read-histories/:id", requireAuth, async (c) => {
   const querySchema = z.object({
     cursor: z.string().optional(),
+    page: z.coerce.number().int().positive().optional(),
     size: z.coerce.number().int().positive().max(50).default(20),
   })
   const qParsed = querySchema.safeParse(c.req.query())
@@ -691,7 +692,52 @@ app.get("/read-histories/:id", requireAuth, async (c) => {
   }
 
   const entryId = c.req.param("id")
-  const { cursor, size } = qParsed.data
+  const { cursor, page, size } = qParsed.data
+
+  // If page is provided (and no cursor), use offset-based pagination
+  if (page && !cursor) {
+    const offset = (page - 1) * size
+
+    const countRows = await db
+      .select({ total: count(readStatusTable.userId) })
+      .from(readStatusTable)
+      .where(eq(readStatusTable.entryId, entryId))
+      .execute()
+    const totalCount = countRows[0]?.total ?? 0
+
+    const readRows = await db
+      .select({
+        userId: readStatusTable.userId,
+        readAt: readStatusTable.readAt,
+        name: usersTable.name,
+        handle: usersTable.handle,
+        image: usersTable.image,
+      })
+      .from(readStatusTable)
+      .leftJoin(usersTable, eq(readStatusTable.userId, usersTable.id))
+      .where(eq(readStatusTable.entryId, entryId))
+      .orderBy(desc(readStatusTable.readAt))
+      .limit(size)
+      .offset(offset)
+      .execute()
+
+    return c.json({
+      code: 0,
+      data: {
+        users: Object.fromEntries(
+          readRows.map((r) => [
+            r.userId,
+            { id: r.userId, name: r.name, handle: r.handle, image: r.image },
+          ]),
+        ),
+        total: totalCount,
+        entryReadHistories: {
+          userIds: readRows.map((r) => r.userId),
+          readCount: totalCount,
+        },
+      },
+    })
+  }
 
   // Decode cursor (base64url of ISO readAt timestamp)
   let cursorDate: Date | null = null
