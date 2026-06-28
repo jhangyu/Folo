@@ -1,5 +1,4 @@
 import { useEntry } from "@follow/store/entry/hooks"
-import { useFeedById } from "@follow/store/feed/hooks"
 import { cn } from "@follow/utils/utils"
 import { useMemo } from "react"
 
@@ -18,13 +17,7 @@ export const MediaGallery = ({
   containerWidth?: number
 }) => {
   const getImageProxyUrl = useGetImageProxyUrl()
-  const entry = useEntry(entryId, (state) => ({
-    media: state.media,
-    url: state.url,
-    feedId: state.feedId,
-  }))
-  const feed = useFeedById(entry?.feedId)
-  const referer = entry?.url || feed?.siteUrl || ""
+  const entry = useEntry(entryId, (state) => ({ media: state.media }))
   const media = useMemo(() => entry?.media || [], [entry?.media])
 
   const previewMedia = usePreviewMedia()
@@ -88,7 +81,7 @@ export const MediaGallery = ({
             <Media
               style={style}
               key={media.url}
-              src={proxyImageUrlIfNeeded(media.url, referer)}
+              src={proxyImageUrlIfNeeded(media.url)}
               type={media.type}
               previewImageUrl={media.preview_image_url}
               blurhash={media.blurhash}
@@ -139,7 +132,7 @@ export const MediaGallery = ({
             <Media
               style={style}
               key={m.url}
-              src={proxyImageUrlIfNeeded(m.url, referer)}
+              src={proxyImageUrlIfNeeded(m.url)}
               type={m.type}
               previewImageUrl={m.preview_image_url}
               blurhash={m.blurhash}

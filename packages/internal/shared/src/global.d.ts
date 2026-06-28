@@ -6,6 +6,11 @@ declare global {
     api?: { canWindowBlur: boolean }
   }
 
+  interface ImportMetaEnv {
+    readonly VITE_SELF_HOSTED?: string
+    readonly VITE_AI_ENABLED?: string
+  }
+
   export const ELECTRON: boolean
 }
 

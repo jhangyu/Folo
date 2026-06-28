@@ -350,7 +350,7 @@ export const ModalInternal = memo(function Modal({
                 className={cn(
                   "relative flex flex-col overflow-hidden rounded-xl px-2 pt-1",
                   "backdrop-blur-2xl [transform-style:preserve-3d]",
-                  max ? "h-[90vh] w-[90vw]" : "max-h-[90vh]",
+                  max ? "h-[90vh] w-[90vw]" : "max-h-[90vh] min-w-[32ch]",
                   "dark:border dark:border-border/50",
                   modalClassName,
                 )}

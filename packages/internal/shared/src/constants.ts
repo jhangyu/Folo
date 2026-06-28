@@ -43,3 +43,24 @@ export const MICROSOFT_STORE_BUILD =
     ? process.platform === "win32" &&
       (process.windowsStore || process.execPath.startsWith("C:\\Program Files\\WindowsApps"))
     : false
+
+/**
+ * Self-hosted mode — disables analytics (PostHog), error reporting (Sentry),
+ * and routes image proxy through local API instead of upstream CDN.
+ * Defaults to `false` when `VITE_SELF_HOSTED` env var is not set.
+ *
+ * In Docker/SSR, `import.meta.env.VITE_SELF_HOSTED` is undefined at Vite build
+ * time because VITE_SELF_HOSTED is a runtime-only env var.  The SSR server
+ * injects it via a `<script>` that sets `globalThis.__followEnv` *before* any
+ * app JS modules load, so reading it here at module-evaluation time is safe.
+ */
+export const SELF_HOSTED =
+  (globalThis as any).__followEnv?.VITE_SELF_HOSTED === "true" ||
+  import.meta.env.VITE_SELF_HOSTED === "true"
+
+/**
+ * AI feature flag — controls whether AI features (e.g. 3D spline models) are loaded.
+ * Defaults to `true` when `VITE_AI_ENABLED` env var is not set.
+ * Set to "false" to disable.
+ */
+export const AI_ENABLED = import.meta.env.VITE_AI_ENABLED !== "false"

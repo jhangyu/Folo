@@ -7,6 +7,7 @@ import { cn, getUrlIcon } from "@follow/utils/utils"
 import * as AvatarPrimitive from "@radix-ui/react-avatar"
 import { m } from "motion/react"
 import type { ReactNode } from "react"
+import * as React from "react"
 import { useMemo } from "react"
 
 import { useCanUseImageProxy } from "~/lib/img-proxy"
@@ -187,6 +188,46 @@ const fadeInVariant = {
   animate: { opacity: 1 },
 }
 
+// ponytail: app-level icon cache — Radix Avatar creates new Image() per instance,
+// causing duplicate HTTP requests for the same URL. Cache as blob URL so
+// subsequent mounts are instant with zero network cost.
+const iconBlobCache = new Map<string, string>()
+const iconFetchPromises = new Map<string, Promise<string>>()
+
+function useCachedIconSrc(src: string): string {
+  const [cachedSrc, setCachedSrc] = React.useState(() => iconBlobCache.get(src) || src)
+
+  React.useEffect(() => {
+    if (!src || iconBlobCache.has(src)) {
+      if (iconBlobCache.has(src)) setCachedSrc(iconBlobCache.get(src)!)
+      return
+    }
+
+    let cancelled = false
+    let pending = iconFetchPromises.get(src)
+    if (!pending) {
+      pending = fetch(src)
+        .then((res) => {
+          if (!res.ok) throw new Error("icon fetch failed")
+          return res.blob()
+        })
+        .then((blob) => URL.createObjectURL(blob))
+        .catch(() => src)
+      iconFetchPromises.set(src, pending)
+    }
+    pending.then((blobUrl) => {
+      iconBlobCache.set(src, blobUrl)
+      iconFetchPromises.delete(src)
+      if (!cancelled) setCachedSrc(blobUrl)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [src])
+
+  return cachedSrc
+}
+
 const isIconLoadedSet = new Set<string>()
 export function FeedIcon({
   target,
@@ -271,11 +312,13 @@ export function FeedIcon({
   )
 
   let imageElement: ReactNode
+  const rawSrc = iconProps.type === "image" ? iconProps.src! : ""
+  const cachedSrc = useCachedIconSrc(rawSrc)
   let finalSrc = ""
 
   switch (iconProps.type) {
     case "image": {
-      finalSrc = iconProps.src!
+      finalSrc = cachedSrc
       const isIconLoaded = isIconLoadedSet.has(finalSrc)
       isIconLoadedSet.add(finalSrc)
       const { fallbackSrc } = iconProps

@@ -1,10 +1,12 @@
 import { initializeDayjs } from "@follow/components/dayjs"
 import { registerGlobalContext } from "@follow/shared/bridge"
-import { DEV, ELECTRON_BUILD, IN_ELECTRON } from "@follow/shared/constants"
+import { DEV, ELECTRON_BUILD, IN_ELECTRON, WEB_BUILD } from "@follow/shared/constants"
+import { env } from "@follow/shared/env.desktop"
 import { hydrateDatabaseToStore } from "@follow/store/hydrate"
 import { whoami } from "@follow/store/user/getters"
 import { userSyncService } from "@follow/store/user/store"
 import { tracker } from "@follow/tracker"
+import { setIconBaseUrl } from "@follow/utils/utils"
 import { repository } from "@pkg"
 import { enableMapSet } from "immer"
 
@@ -26,6 +28,7 @@ declare global {
 }
 
 export const initializeApp = async () => {
+  if (WEB_BUILD) setIconBaseUrl(`${env.VITE_API_URL}/site-icon`)
   appLog(`${APP_NAME}: Follow everything in one place`, repository.url)
 
   const dataHydratedTime = await apm("hydrateDatabaseToStore", () => {

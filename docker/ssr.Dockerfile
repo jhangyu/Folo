@@ -38,7 +38,7 @@ RUN printf 'packages:\n  - apps/ssr\n  - apps/desktop\n  - apps/desktop/layer/*\
     mv /tmp/ws.yaml pnpm-workspace.yaml && \
     sed -i '/react-native-sheet-transitions/d; /react-native-track-player/d' pnpm-workspace.yaml
 
-RUN pnpm install --no-frozen-lockfile --ignore-scripts --prod=false
+RUN pnpm install --no-frozen-lockfile --ignore-scripts --prod=false --force
 
 # Phase 2: source files (only busts build cache, not install)
 COPY tsconfig.json tsslint.config.ts ./
@@ -57,6 +57,12 @@ RUN test -s apps/ssr/dist/server/index.mjs && \
     test -d apps/ssr/dist/dist-external && \
     find apps/ssr/dist/dist-external -name '*.js' -type f | grep -q .
 
+# Phase 4: esbuild bundle — collapse runtime npm deps into a single file.
+# After this step dist/server/index.bundled.mjs is self-contained except for
+# @resvg/resvg-js (native .node) and satori (WASM) which stay external.
+COPY docker/ssr-esbuild-server.mjs ./docker/ssr-esbuild-server.mjs
+RUN node docker/ssr-esbuild-server.mjs
+
 FROM node:26-alpine AS runner
 
 RUN apk add --no-cache dumb-init
@@ -66,30 +72,23 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 folo-group && \
     adduser --system --uid 1001 folo
 
-# ponytail: runtime deps not bundled by tsdown — install BEFORE builder COPY so this layer is cached on source-only changes
+# Only install packages that cannot be bundled (native bindings / WASM).
+# Everything else is already inlined in dist/server/index.bundled.mjs.
 RUN npm install --save \
-    @fastify/middie@9.1.0 \
-    @fastify/request-context@6.2.1 \
-    @follow-app/client-sdk@0.3.95 \
-    @fontsource/sn-pro@5.2.6 \
     @resvg/resvg-js@2.6.2 \
-    dayjs@1.11.19 \
-    fastify@5.7.4 \
-    kose-font@1.0.0 \
-    linkedom@0.18.12 \
-    ofetch@1.5.1 \
-    react@19.0.0 \
     satori@0.19.2 \
-    xss@1.0.15 \
-    zod@3.25.76
+    @fontsource/sn-pro@5.2.6 \
+    kose-font@1.0.0
 
 COPY --from=builder --chown=folo:folo-group /app/apps/ssr/dist/ ./dist/
 COPY --from=builder --chown=folo:folo-group /app/apps/desktop/out/web/ ./dist/dist-external/web/
 
+# CRITICAL: Remove dist/index.html so sirv doesn't intercept GET /
+# The global route handler must serve it with env injection
 RUN rm dist/index.html
 
 USER folo
 EXPOSE 2234
 
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["node", "dist/server/index.mjs"]
+CMD ["node", "dist/server/index.bundled.mjs"]

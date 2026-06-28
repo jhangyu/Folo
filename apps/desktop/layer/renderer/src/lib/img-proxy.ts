@@ -35,11 +35,15 @@ export const useReplaceImgUrlIfNeed = () => {
   )
 }
 
-export const proxyImageUrlIfNeeded = (src: string, referer: string): string => {
+export const proxyImageUrlIfNeeded = (src: string, referer?: string): string => {
   if (!WEB_BUILD) return src
   const match = imageRefererMatches.find((r) => r.url.test(src))
   if (!match) return src
-  return getSelfHostedProxyUrl({ url: src, referer, proxyBase: `${env.VITE_API_URL}/image-proxy` })
+  return getSelfHostedProxyUrl({
+    url: src,
+    referer: referer || match.referer,
+    proxyBase: `${env.VITE_API_URL}/image-proxy`,
+  })
 }
 
 export const useGetImageProxyUrl = () => {

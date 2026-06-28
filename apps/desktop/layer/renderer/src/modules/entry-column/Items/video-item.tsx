@@ -97,7 +97,7 @@ export function VideoItem({ entryId, translation }: UniversalItemProps) {
           ) : entry.firstMedia ? (
             <Media
               key={entry.firstMedia.url}
-              src={entry.firstMedia.url}
+              src={proxyImageUrlIfNeeded(entry.firstMedia.url)}
               type={entry.firstMedia.type}
               previewImageUrl={entry.firstMedia.preview_image_url}
               width={entry.firstMedia.width}
@@ -133,7 +133,6 @@ export function VideoItem({ entryId, translation }: UniversalItemProps) {
 }
 
 export function VideoItemStateLess({ entry, feed }: EntryItemStatelessProps) {
-  const referer = entry.url || feed.siteUrl || ""
   return (
     <div className="p-1.5">
       <div className="w-full">
@@ -141,7 +140,7 @@ export function VideoItemStateLess({ entry, feed }: EntryItemStatelessProps) {
           {entry.media?.[0] ? (
             <Media
               thumbnail
-              src={proxyImageUrlIfNeeded(entry.media[0].url, referer)}
+              src={proxyImageUrlIfNeeded(entry.media[0].url)}
               type={entry.media[0].type}
               previewImageUrl={entry.media[0].preview_image_url}
               className="aspect-video w-full shrink-0 rounded-md object-cover"

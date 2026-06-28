@@ -18,7 +18,6 @@ export function ArticleItem({ entryId, translation }: UniversalItemProps) {
 ArticleItem.wrapperClassName = cn(readableContentMaxWidth, "pl-4 pr-3")
 
 export function ArticleItemStateLess({ entry, feed }: EntryItemStatelessProps) {
-  const referer = entry.url || feed.siteUrl || ""
   return (
     <div className="group relative flex py-4">
       <FeedIcon target={feed} fallback className="mr-2 size-5" />
@@ -36,7 +35,7 @@ export function ArticleItemStateLess({ entry, feed }: EntryItemStatelessProps) {
       {entry.media?.[0] && (
         <Media
           thumbnail
-          src={proxyImageUrlIfNeeded(entry.media[0].url, referer)}
+          src={proxyImageUrlIfNeeded(entry.media[0].url)}
           type={entry.media[0].type}
           previewImageUrl={entry.media[0].preview_image_url}
           className="ml-2 size-20 shrink-0 overflow-hidden rounded"

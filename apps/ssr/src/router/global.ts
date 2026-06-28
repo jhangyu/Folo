@@ -10,6 +10,8 @@ import path, { dirname, resolve } from "pathe"
 import xss from "xss"
 
 import { NotFoundError } from "../lib/not-found"
+// ponytail: self-hosted route strategy for dual-template serving
+import { createSelfHostedProdHandler } from "../lib/route-strategy"
 import { buildSeoMetaTags } from "../lib/seo"
 import { injectMetaHandler, MetaError } from "../meta-handler"
 
@@ -35,28 +37,17 @@ const devHandler = (app: FastifyInstance) => {
     }
   })
 }
-// SSR routes that use the SSR template (login/register pages, share pages)
-const SSR_ROUTE_PREFIXES = ["/login", "/register", "/forget-password", "/reset-password", "/share/"]
-
-// Cache the desktop web index.html in memory after first read
-let _desktopWebTemplate: string | undefined
-const getDesktopWebTemplate = (): string | null => {
-  if (_desktopWebTemplate === undefined) {
-    try {
-      _desktopWebTemplate = readFileSync("./dist/dist-external/web/index.html", "utf-8")
-    } catch {
-      _desktopWebTemplate = ""
-    }
-  }
-  return _desktopWebTemplate || null
-}
-
 const prodHandler = (app: FastifyInstance) => {
+  // ponytail: delegate to self-hosted dual-template handler
+  if (process.env.VITE_SELF_HOSTED === "true") {
+    return createSelfHostedProdHandler(app, safeInjectMetaToTemplate)
+  }
+
   app.get("*", async (req, reply) => {
-    const { pathname } = new URL(req.originalUrl, "http://localhost")
-    const isSSRRoute = SSR_ROUTE_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(prefix),
-    )
+    // @ts-ignore
+    const template = await import("../../.generated/index.template").then((m) => m.default)
+    const { document } = parseHTML(template)
+    await safeInjectMetaToTemplate(document, req, reply)
 
     const scriptContent = `function injectEnv(env2) {
     for (const key in env2) {
@@ -65,47 +56,24 @@ const prodHandler = (app: FastifyInstance) => {
       globalThis["__followEnv"][key] = env2[key];
     }
   }
-injectEnv({"VITE_API_URL":"${process.env.VITE_EXTERNAL_API_URL || env.VITE_API_URL}","VITE_WEB_URL":"${env.VITE_WEB_URL}","VITE_POSTHOG_KEY":"disabled","VITE_POSTHOG_HOST":"${process.env.VITE_EXTERNAL_API_URL || env.VITE_API_URL}","VITE_SENTRY_DSN":""})`
+injectEnv({"VITE_API_URL":"${env.VITE_API_URL}","VITE_WEB_URL":"${env.VITE_WEB_URL}"})`
+    const $script = document.createElement("script")
+    $script.innerHTML = scriptContent
+    document.head.prepend($script)
 
-    if (isSSRRoute) {
-      // Use the SSR template with meta-tag injection for login/register/share routes
-      // @ts-ignore
-      const template = await import("../../.generated/index.template").then((m) => m.default)
-      const { document } = parseHTML(template)
-      await safeInjectMetaToTemplate(document, req, reply)
-
-      const $script = document.createElement("script")
-      $script.innerHTML = scriptContent
-      document.head.prepend($script)
-
-      reply.type("text/html")
-      reply.send(
-        await minify(document.toString(), {
-          removeComments: true,
-          html5: true,
-          minifyJS: true,
-          minifyCSS: true,
-          removeTagWhitespace: true,
-          collapseWhitespace: true,
-          collapseBooleanAttributes: true,
-          collapseInlineTagWhitespace: true,
-        }),
-      )
-    } else {
-      // Serve the desktop web SPA for all other routes (main app)
-      const webTemplate = getDesktopWebTemplate()
-      if (!webTemplate) {
-        reply.code(404).send("Desktop web build not found")
-        return
-      }
-      const { document } = parseHTML(webTemplate)
-      const $script = document.createElement("script")
-      $script.innerHTML = scriptContent
-      document.head.prepend($script)
-
-      reply.type("text/html")
-      reply.send(document.toString())
-    }
+    reply.type("text/html")
+    reply.send(
+      await minify(document.toString(), {
+        removeComments: true,
+        html5: true,
+        minifyJS: true,
+        minifyCSS: true,
+        removeTagWhitespace: true,
+        collapseWhitespace: true,
+        collapseBooleanAttributes: true,
+        collapseInlineTagWhitespace: true,
+      }),
+    )
   })
 }
 export const globalRoute = __DEV__ ? devHandler : prodHandler

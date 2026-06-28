@@ -18,7 +18,7 @@ const RANGE_DAYS: Record<"1d" | "3d" | "7d" | "30d", number> = {
 trendingApp.get("/feeds", async (c) => {
   const querySchema = z.object({
     range: z.enum(["1d", "3d", "7d", "30d"]).optional(),
-    view: z.coerce.number().int().min(0).max(5).optional(),
+    view: z.coerce.number().int().min(-1).max(5).optional(),
     limit: z.coerce.number().int().positive().max(100).default(20).optional(),
     language: z.enum(["eng", "cmn"]).optional(),
   })

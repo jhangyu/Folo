@@ -4,17 +4,18 @@ import { AnimatePresence, m } from "motion/react"
 import type { FC } from "react"
 
 import { setAIPanelVisibility, useAIPanelVisibility, useAISettingKey } from "~/atoms/settings/ai"
+import { useFeature } from "~/hooks/biz/useFeature"
 import { AISmartSidebar } from "~/modules/ai-chat/components/layouts/AISmartSidebar"
 
 import { AIChatFloatingPanel } from "./AIChatFloatingPanel"
 
 export const AIIndicator: FC = () => {
+  const aiEnabled = useFeature("ai")
   const isVisible = useAIPanelVisibility()
   const showSplineButton = useAISettingKey("showSplineButton")
 
-  // Only show the spline button when:
-  // 1. Panel style is floating
-  // 2. Panel is currently not visible
+  if (!aiEnabled) return null
+
   const shouldShow = !isVisible
 
   const handleClick = () => {

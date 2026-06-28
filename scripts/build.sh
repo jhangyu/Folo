@@ -68,19 +68,38 @@ cmd_test() {
   CI=1 pnpm --recursive run test
 }
 
+cmd_check_lockfile() {
+  log "Checking pnpm-lock.yaml is up to date..."
+  if ! pnpm install --frozen-lockfile --ignore-scripts 2>/dev/null; then
+    log "ERROR: pnpm-lock.yaml is out of sync with package.json files."
+    log "Run 'pnpm install' and commit the updated lockfile before building Docker images."
+    exit 1
+  fi
+  log "Lockfile OK."
+}
+
 cmd_docker() {
+  cmd_check_lockfile
   log "Building Docker images (forage + folo)..."
-  docker compose build forage folo
+  docker compose build ${DOCKER_NO_CACHE:+--no-cache} forage folo
 }
 
 cmd_docker_forage() {
+  cmd_check_lockfile
   log "Building Docker image: forage (API server)..."
-  docker compose build forage
+  docker compose build ${DOCKER_NO_CACHE:+--no-cache} forage
 }
 
 cmd_docker_folo() {
+  cmd_check_lockfile
   log "Building Docker image: folo (web frontend)..."
-  docker compose build folo
+  docker compose build ${DOCKER_NO_CACHE:+--no-cache} folo
+}
+
+cmd_docker_clean() {
+  log "Pruning Docker build cache..."
+  docker builder prune -af
+  log "Cache cleared."
 }
 
 cmd_docker_dev() {
@@ -104,6 +123,7 @@ Usage: $(basename "$0") <command>
 
 Commands:
   install         Run pnpm install
+  check-lockfile  Verify pnpm-lock.yaml is in sync with package.json
   packages        Build all packages (turbo filter ./packages/**/*)
   folo            Build Folo web frontend (turbo Folo#build:web)
   forage          Build Forage API server (tsc --noEmit)
@@ -114,7 +134,11 @@ Commands:
   docker          Build all Docker images (forage + folo)
   docker-forage   Build Docker image: forage only
   docker-folo     Build Docker image: folo only
+  docker-clean    Prune all Docker build cache
   docker-dev      Start Docker dev environment (docker-compose-dev.yml)
+
+Environment variables:
+  DOCKER_NO_CACHE=1  Force --no-cache on docker build commands
   all             Full pipeline: install → packages → typecheck → folo → forage
   help            Show this help message
 EOF
@@ -124,6 +148,7 @@ COMMAND="${1:-help}"
 
 case "$COMMAND" in
   install)        cmd_install ;;
+  check-lockfile) cmd_check_lockfile ;;
   packages)       cmd_packages ;;
   folo)           cmd_folo ;;
   forage)         cmd_forage ;;
@@ -134,6 +159,7 @@ case "$COMMAND" in
   docker)         cmd_docker ;;
   docker-forage)  cmd_docker_forage ;;
   docker-folo)    cmd_docker_folo ;;
+  docker-clean)   cmd_docker_clean ;;
   docker-dev)     cmd_docker_dev ;;
   all)            cmd_all ;;
   help|*)         usage ;;

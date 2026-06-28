@@ -170,6 +170,7 @@ function RegisterForm() {
               }}
               className="center relative w-full gap-2 rounded-xl border p-2.5 pl-5 font-semibold duration-200 hover:bg-material-medium"
             >
+              {/* ponytail: null-safe guard for self-hosted (provider may lack icon) */}
               {(isDark ? provider.iconDark64 || provider.icon64 : provider.icon64) && (
                 <img
                   className={cn(

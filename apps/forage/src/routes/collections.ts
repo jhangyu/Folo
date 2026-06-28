@@ -33,7 +33,7 @@ app.get("/", async (c) => {
 const postBodySchema = z.object({
   entryId: z.string(),
   feedId: z.string().optional(),
-  view: z.number().int().min(0).max(5).optional(),
+  view: z.number().int().min(-1).max(5).optional(),
 })
 
 app.post("/", async (c) => {

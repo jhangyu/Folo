@@ -12,7 +12,7 @@ import { proxyImageUrlIfNeeded } from "~/lib/img-proxy"
 
 import type { EntryItemStatelessProps } from "../types"
 
-export function PictureItemStateLess({ entry, feed }: EntryItemStatelessProps) {
+export function PictureItemStateLess({ entry }: EntryItemStatelessProps) {
   const [masonryItemsRadio, setMasonryItemsRadio] = useState<Record<string, number>>({})
 
   const [ref, bounds] = useMeasure()
@@ -37,11 +37,7 @@ export function PictureItemStateLess({ entry, feed }: EntryItemStatelessProps) {
             <MediaContainerWidthProvider width={currentItemWidth}>
               <Media
                 thumbnail
-                src={
-                  mediaItems[0]?.url
-                    ? proxyImageUrlIfNeeded(mediaItems[0].url, entry.url || feed.siteUrl || "")
-                    : undefined
-                }
+                src={mediaItems[0]?.url ? proxyImageUrlIfNeeded(mediaItems[0].url) : undefined}
                 type={mediaItems[0]?.type || "photo"}
                 previewImageUrl={mediaItems[0]?.previewImageUrl}
                 className="size-full overflow-hidden"

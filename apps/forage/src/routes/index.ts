@@ -17,6 +17,7 @@ export { imageProxyRoute } from "./image-proxy"
 export { messagingRoute } from "./messaging"
 export { profilesRoute } from "./profiles"
 export { settingsRoute } from "./settings"
+export { siteIconRoute } from "./site-icon"
 export { uploadRoute } from "./upload"
 
 // New routes (phase3-stubs integration)

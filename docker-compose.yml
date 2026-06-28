@@ -45,7 +45,7 @@ services:
   forage:
     build:
       context: .
-      dockerfile: apps/forage/Dockerfile
+      dockerfile: docker/forage.Dockerfile
     container_name: forage
     restart: unless-stopped
     depends_on:
@@ -78,7 +78,7 @@ services:
   folo:
     build:
       context: .
-      dockerfile: apps/ssr/Dockerfile
+      dockerfile: docker/ssr.Dockerfile
     container_name: folo
     restart: unless-stopped
     depends_on:
@@ -86,6 +86,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: ${NODE_ENV:-production}
+      VITE_SELF_HOSTED: "true"
       VITE_API_URL: http://forage:3000
       VITE_EXTERNAL_API_URL: http://localhost:${SERVER_PORT:-3000}
       VITE_WEB_URL: ${VITE_WEB_URL:-http://localhost:2234}

@@ -13,7 +13,7 @@ import { requireAuth } from "../middleware"
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
-const FeedViewTypeSchema = z.number().int().min(0).max(5)
+const FeedViewTypeSchema = z.number().int().min(-1).max(5)
 
 // ── OPML helpers ─────────────────────────────────────────────────────────────
 
@@ -73,7 +73,7 @@ app.use("/*", requireAuth)
 // GET /subscriptions — list subscriptions
 app.get("/", async (c) => {
   const querySchema = z.object({
-    view: z.coerce.number().int().min(0).max(5).optional(),
+    view: z.coerce.number().int().min(-1).max(5).optional(),
     userId: z.string().optional(),
   })
   const result = querySchema.safeParse(c.req.query())
@@ -147,10 +147,10 @@ app.post("/", async (c) => {
     feedId: z.string().optional(),
     listId: z.string().optional(),
     view: FeedViewTypeSchema,
-    category: z.string().optional(),
+    category: z.string().nullish(),
     isPrivate: z.boolean(),
-    hideFromTimeline: z.boolean().optional(),
-    title: z.string().optional(),
+    hideFromTimeline: z.boolean().nullish(),
+    title: z.string().nullish(),
     TOTPCode: z.string().optional(),
   })
   const body = await c.req.json().catch(() => ({}))
@@ -290,10 +290,10 @@ app.patch("/", async (c) => {
     feedId: z.string().optional(),
     listId: z.string().optional(),
     view: FeedViewTypeSchema.optional(),
-    category: z.string().optional(),
+    category: z.string().nullish(),
     isPrivate: z.boolean().optional(),
-    hideFromTimeline: z.boolean().optional(),
-    title: z.string().optional(),
+    hideFromTimeline: z.boolean().nullish(),
+    title: z.string().nullish(),
   })
   const body = await c.req.json().catch(() => ({}))
   const result = bodySchema.safeParse(body)

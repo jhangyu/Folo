@@ -7,6 +7,7 @@ import { defineMetadata } from "../../../../src/meta-handler"
 const getTypedProviders = async () => {
   const apiFetch = createApiFetch()
 
+  // ponytail: try/catch for self-hosted (auth provider endpoint may be unavailable during SSR)
   try {
     return (await apiFetch("/better-auth/get-providers")) as Record<string, AuthProvider>
   } catch (error) {

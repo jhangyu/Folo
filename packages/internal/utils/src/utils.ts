@@ -227,6 +227,12 @@ export const resolveUrlWithBase = (url: string, baseUrl: string) => {
   }
 }
 
+// ponytail: configurable icon base — call setIconBaseUrl() at app init to proxy through our backend
+let _iconBaseUrl: string | undefined
+export const setIconBaseUrl = (baseUrl: string) => {
+  _iconBaseUrl = baseUrl
+}
+
 export const getUrlIcon = (url: string, _fallback?: boolean | undefined) => {
   let src: string
   let fallbackUrl = ""
@@ -237,7 +243,7 @@ export const getUrlIcon = (url: string, _fallback?: boolean | undefined) => {
     fallbackUrl = `https://avatar.vercel.sh/${pureDomain}.svg?text=${pureDomain
       ?.slice(0, 2)
       .toUpperCase()}`
-    src = `https://icons.folo.is/${host}`
+    src = _iconBaseUrl ? `${_iconBaseUrl}?domain=${host}` : `https://icons.folo.is/${host}`
   } catch {
     const pureDomain = parse(url).domainWithoutSuffix
     src = `https://avatar.vercel.sh/${pureDomain}.svg?text=${pureDomain?.slice(0, 2).toUpperCase()}`

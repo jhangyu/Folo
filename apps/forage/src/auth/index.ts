@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
-import { magicLink, twoFactor } from "better-auth/plugins"
+import { magicLink, oneTimeToken, twoFactor } from "better-auth/plugins"
 
 import { db } from "../db"
 import {
@@ -129,6 +129,14 @@ export const auth = betterAuth({
      * Returns the map of enabled auth providers based on env configuration.
      */
     customGetProviders,
+
+    /**
+     * One-time token plugin.
+     * Registers:
+     *   - POST /better-auth/one-time-token/generate
+     *   - POST /better-auth/one-time-token/apply
+     */
+    oneTimeToken(),
   ],
 
   /**

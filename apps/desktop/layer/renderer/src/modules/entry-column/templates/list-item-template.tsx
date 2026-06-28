@@ -29,8 +29,7 @@ import type { UniversalItemProps } from "../types"
 
 const entrySelector = (state: EntryModel) => {
   /// keep-sorted
-  const { authorAvatar, authorUrl, description, feedId, inboxHandle, publishedAt, title, url } =
-    state
+  const { authorAvatar, authorUrl, description, feedId, inboxHandle, publishedAt, title } = state
 
   const audios = state.attachments?.filter((a) => a.mime_type?.startsWith("audio") && a.url)
   const firstAudio = audios?.[0]
@@ -51,7 +50,6 @@ const entrySelector = (state: EntryModel) => {
     inboxId: inboxHandle,
     publishedAt,
     title,
-    url,
   }
 }
 
@@ -268,7 +266,7 @@ export function ListItem({
       {!simple && !hasAudio && entry.firstMedia && (
         <Media
           thumbnail
-          src={proxyImageUrlIfNeeded(entry.firstMedia.url, entry.url || feed?.siteUrl || "")}
+          src={proxyImageUrlIfNeeded(entry.firstMedia.url)}
           type={entry.firstMedia.type}
           previewImageUrl={entry.firstMedia.preview_image_url}
           className={cn("center ml-2 flex shrink-0 rounded", "size-20")}

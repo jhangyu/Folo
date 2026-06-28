@@ -99,6 +99,7 @@ export interface AuthProvider {
   iconDark64?: string
 }
 
+// ponytail: fallback auth providers for self-hosted (when auth endpoint is unavailable)
 const FALLBACK_PROVIDERS: Record<string, AuthProvider> = {
   credential: {
     id: "credential",

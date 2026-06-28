@@ -26,6 +26,7 @@ import { profilesRoute } from "./routes/profiles"
 import { readsRoute } from "./routes/reads"
 import { rsshubRoute } from "./routes/rsshub"
 import { settingsRoute } from "./routes/settings"
+import { siteIconRoute } from "./routes/site-icon"
 import { statusRoute } from "./routes/status"
 import { subscriptionsRoute } from "./routes/subscriptions"
 import { trendingRoute } from "./routes/trending"
@@ -73,6 +74,8 @@ app.use(
 
 // Image proxy — before auth (public, no login required)
 app.route("/image-proxy", imageProxyRoute)
+// Site icon proxy — before auth (public, no login required)
+app.route("/site-icon", siteIconRoute)
 
 app.use("*", authMiddleware)
 

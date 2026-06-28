@@ -184,7 +184,7 @@ export function SocialMediaItemStateLess({ entry, feed }: EntryItemStatelessProp
               <Media
                 key={media.url}
                 thumbnail
-                src={proxyImageUrlIfNeeded(media.url, entry.url || feed.siteUrl || "")}
+                src={proxyImageUrlIfNeeded(media.url)}
                 type={media.type}
                 previewImageUrl={media.preview_image_url}
                 className="size-28 shrink-0 rounded object-cover"

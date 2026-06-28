@@ -32,6 +32,7 @@ html[data-viewport="desktop"] #root {
 body,
 #root {
   @apply h-auto lg:h-screen;
+  @apply overflow-hidden;
   @apply cursor-default;
   @apply select-none;
   /* @apply bg-white; */

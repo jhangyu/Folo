@@ -64,20 +64,8 @@ export const createApp = async () => {
     const devVite = await import("./src/lib/dev-vite")
     await devVite.registerDevViteServer(app)
   } else if (!isVercel) {
-    app.use((await import("sirv")).default("./dist"))
-    // Wrap sirv for the desktop web SPA to skip serving index.html directly.
-    // Without this, sirv intercepts GET / and serves index.html as a static file,
-    // bypassing the globalRoute handler that injects runtime env vars (VITE_API_URL etc.).
-    // Without those injected vars the SPA bundle falls back to the build-time default
-    // "https://api.folo.is" instead of "http://localhost:3000", breaking all auth calls.
-    const sirvWeb = (await import("sirv")).default("./dist/dist-external/web")
-    app.use((req: any, res: any, next: any) => {
-      const pathname = ((req.url as string) || "/").split("?")[0]
-      if (pathname === "/" || pathname === "/index.html") {
-        return next()
-      }
-      return sirvWeb(req, res, next)
-    })
+    // ponytail: serve desktop web SPA static assets
+    await (await import("./src/lib/serve-spa")).registerSpaServing(app)
   }
 
   ogRoute(app)
