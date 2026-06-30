@@ -44,6 +44,8 @@
   "feed_view_type.all": "Tout",
   "feed_view_type.articles": "Articles",
   "feed_view_type.audios": "Audios",
+  "feed_view_type.card": "Carte",
+  "feed_view_type.list": "Liste",
   "feed_view_type.notifications": "Notifications",
   "feed_view_type.pictures": "Images",
   "feed_view_type.social_media": "Réseaux sociaux",

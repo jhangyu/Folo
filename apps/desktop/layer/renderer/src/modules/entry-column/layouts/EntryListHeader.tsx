@@ -87,6 +87,8 @@ export const EntryListHeader: FC<{
     [FeedViewType.SocialMedia]: "px-5",
     [FeedViewType.Audios]: "pl-6",
     [FeedViewType.Notifications]: "pl-6",
+    [FeedViewType.List]: "pl-7",
+    [FeedViewType.Card]: "pl-7",
   }
 
   const feedColumnShow = useSubscriptionColumnShow()

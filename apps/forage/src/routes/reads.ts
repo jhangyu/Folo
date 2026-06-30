@@ -19,7 +19,7 @@ app.use("/*", requireAuth)
 
 // GET /reads — unread count map by feedId
 const getQuerySchema = z.object({
-  view: z.coerce.number().int().min(-1).max(5).optional(),
+  view: z.coerce.number().int().min(-1).max(7).optional(),
 })
 
 app.get("/", async (c) => {
@@ -131,7 +131,7 @@ app.delete("/", async (c) => {
 // POST /reads/all — mark all as read with optional filters
 app.post("/all", async (c) => {
   const bodySchema = z.object({
-    view: z.number().int().min(-1).max(5).optional(),
+    view: z.number().int().min(-1).max(7).optional(),
     feedId: z.string().optional(),
     listId: z.string().optional(),
     inboxId: z.string().optional(),

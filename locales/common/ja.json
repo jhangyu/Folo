@@ -44,6 +44,8 @@
   "feed_view_type.all": "すべて",
   "feed_view_type.articles": "記事",
   "feed_view_type.audios": "オーディオ",
+  "feed_view_type.card": "カード",
+  "feed_view_type.list": "リスト",
   "feed_view_type.notifications": "通知",
   "feed_view_type.pictures": "画像",
   "feed_view_type.social_media": "ソーシャルメディア",

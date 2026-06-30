@@ -1,4 +1,4 @@
-import "./wdyr"
+// import "./wdyr"
 import "@follow/components/tailwind"
 import "./styles/main.css"
 

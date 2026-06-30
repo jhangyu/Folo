@@ -54,7 +54,7 @@ app.get("/", requireAuth, async (c) => {
 // POST /entries — list entries (timeline)
 app.post("/", requireAuth, async (c) => {
   const bodySchema = z.object({
-    view: z.number().int().min(-1).max(5).optional(),
+    view: z.number().int().min(-1).max(7).optional(),
     feedId: z.string().optional(),
     feedIdList: z.array(z.string()).max(100).optional(),
     read: z.boolean().optional(),
@@ -511,7 +511,7 @@ app.post("/stream", requireAuth, async (c) => {
 // GET /entries/check-new — check for new entries after a Unix epoch timestamp
 app.get("/check-new", requireAuth, async (c) => {
   const querySchema = z.object({
-    view: z.coerce.number().int().min(-1).max(5).optional(),
+    view: z.coerce.number().int().min(-1).max(7).optional(),
     feedId: z.string().optional(),
     feedIdList: z.string().optional(), // JSON array string or comma-separated
     read: z.coerce.boolean().optional(),

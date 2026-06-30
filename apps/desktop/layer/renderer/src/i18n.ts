@@ -65,7 +65,7 @@ export const initI18n = async () => {
       "zh-TW": ["zh-CN", fallbackLanguage],
     },
     defaultNS,
-    debug: import.meta.env.DEV,
+    debug: import.meta.env.DEV && !import.meta.env.VITE_SELF_HOSTED,
 
     resources: mergedResources,
   })

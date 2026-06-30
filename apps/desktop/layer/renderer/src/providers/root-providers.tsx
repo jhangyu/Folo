@@ -5,7 +5,6 @@ import { StableRouterProvider } from "@follow/components/providers/stable-router
 import { Toaster } from "@follow/components/ui/toast/index.jsx"
 import { IN_ELECTRON } from "@follow/shared/constants"
 import { env } from "@follow/shared/env.desktop"
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
 import { Provider } from "jotai"
 import type { FC, PropsWithChildren } from "react"
@@ -54,7 +53,7 @@ export const RootProviders: FC<PropsWithChildren> = ({ children }) => (
                   <FollowCommandManager />
                   <ReviewPromptProvider />
 
-                  {import.meta.env.DEV && <Devtools />}
+                  {/* {import.meta.env.DEV && <Devtools />} */}
 
                   {children}
                   <Suspense>
@@ -78,13 +77,6 @@ export const RootProviders: FC<PropsWithChildren> = ({ children }) => (
     </RecaptchaProvider>
   </Provider>
 )
-
-const Devtools = () =>
-  !IN_ELECTRON && (
-    <div className="hidden lg:block print:hidden">
-      <ReactQueryDevtools buttonPosition="bottom-left" client={queryClient} />
-    </div>
-  )
 
 const RecaptchaProvider: FC<PropsWithChildren> = ({ children }) => {
   const siteKey = env.VITE_RECAPTCHA_V3_SITE_KEY

@@ -10,7 +10,7 @@ import { requireAuth } from "../middleware"
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
-const FeedViewTypeSchema = z.number().int().min(-1).max(5)
+const FeedViewTypeSchema = z.number().int().min(-1).max(7)
 
 // Apply auth to all routes
 app.use("/*", requireAuth)

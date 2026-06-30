@@ -1,4 +1,11 @@
-export { FeedViewType } from "@follow-app/client-sdk"
+import { FeedViewType as _FeedViewType } from "@follow-app/client-sdk"
+
+// ponytail: extend upstream enum with self-hosted view types; drop if SDK adds these natively
+export const FeedViewType = Object.assign({}, _FeedViewType, {
+  List: 6 as unknown as _FeedViewType,
+  Card: 7 as unknown as _FeedViewType,
+})
+export type FeedViewType = _FeedViewType
 export enum Routes {
   Timeline = "/timeline",
   Discover = "/discover",

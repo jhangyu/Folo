@@ -1,5 +1,5 @@
 import { RootPortal } from "@follow/components/ui/portal/index.jsx"
-import { IN_ELECTRON, PROD } from "@follow/shared/constants"
+import { IN_ELECTRON, PROD, SELF_HOSTED } from "@follow/shared/constants"
 import { useWhoami } from "@follow/store/user/hooks"
 import { preventDefault } from "@follow/utils/dom"
 import type { PropsWithChildren } from "react"
@@ -169,7 +169,7 @@ export function MainDestopLayout() {
 
   return (
     <RootContainer ref={containerRef}>
-      {!PROD && <EnvironmentIndicator />}
+      {!PROD && !SELF_HOSTED && <EnvironmentIndicator />}
 
       <Suspense>
         <AppNotificationContainer />

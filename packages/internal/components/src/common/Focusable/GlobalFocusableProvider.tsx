@@ -11,7 +11,7 @@ export const GlobalFocusableProvider = ({ children }: PropsWithChildren) => {
     return atom(EnhanceSet.of<string>())
   }, [])
 
-  if (import.meta.env.DEV) {
+  if (import.meta.env.DEV && !import.meta.env.VITE_SELF_HOSTED) {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     useEffect(() => {
       return jotaiStore.sub(ctxValue, () => {

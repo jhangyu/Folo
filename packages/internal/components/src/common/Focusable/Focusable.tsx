@@ -79,7 +79,7 @@ export const Focusable: Component<
     if (containerRef.current?.contains(e.target as Node)) {
       setIsFocusWithIn(true)
       focusTargetRef.current = e.target as HTMLElement
-      if (import.meta.env.DEV) {
+      if (import.meta.env.DEV && !import.meta.env.VITE_SELF_HOSTED) {
         highlightElement(containerRef.current!, "14, 165, 233")
         console.info("[Focusable] focusin", containerRef.current)
       }

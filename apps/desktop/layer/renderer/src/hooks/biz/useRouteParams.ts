@@ -43,7 +43,7 @@ export interface BizRouteParams {
   timelineId?: string
 }
 
-const VIEW_SLUG_BY_VIEW: Record<FeedViewType, string> = {
+const VIEW_SLUG_BY_VIEW: Record<string, string> = {
   [FeedViewType.All]: ROUTE_VIEW_ALL,
   [FeedViewType.Articles]: "articles",
   [FeedViewType.SocialMedia]: "social-media",
@@ -51,6 +51,8 @@ const VIEW_SLUG_BY_VIEW: Record<FeedViewType, string> = {
   [FeedViewType.Videos]: "videos",
   [FeedViewType.Audios]: "audios",
   [FeedViewType.Notifications]: "notifications",
+  [FeedViewType.List]: "list",
+  [FeedViewType.Card]: "card",
 }
 
 const VIEW_PARAM_ALIAS_MAP: Record<string, FeedViewType> = Object.entries(VIEW_SLUG_BY_VIEW).reduce(

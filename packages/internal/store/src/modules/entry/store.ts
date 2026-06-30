@@ -52,6 +52,8 @@ const defaultState: EntryState = {
     [FeedViewType.Pictures]: new Set(),
     [FeedViewType.SocialMedia]: new Set(),
     [FeedViewType.Videos]: new Set(),
+    [FeedViewType.List]: new Set(),
+    [FeedViewType.Card]: new Set(),
   },
   entryIdByCategory: {},
   entryIdByFeed: {},

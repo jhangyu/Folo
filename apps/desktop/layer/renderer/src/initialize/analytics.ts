@@ -1,3 +1,4 @@
+import { SELF_HOSTED } from "@follow/shared/constants"
 import { env } from "@follow/shared/env.desktop"
 import { setFirebaseTracker, setPostHogTracker, tracker } from "@follow/tracker"
 import { captureAttributionFromURL, getAttributionForAnalytics } from "@follow/utils"
@@ -9,7 +10,8 @@ import { QUERY_PERSIST_KEY } from "~/constants/app"
 import { ga4 } from "../lib/ga4"
 
 export const initAnalytics = async () => {
-  if (env.VITE_POSTHOG_KEY === "disabled") return // ponytail: skip analytics in self-hosted mode
+  if (SELF_HOSTED) return
+  if (env.VITE_POSTHOG_KEY === "disabled") return
   // Capture attribution data from URL (preserves first attribution)
   captureAttributionFromURL()
 

@@ -55,6 +55,8 @@ const emptyDataSetByView: Record<FeedViewType, Set<FeedId>> = {
   [FeedViewType.Pictures]: new Set(),
   [FeedViewType.SocialMedia]: new Set(),
   [FeedViewType.Videos]: new Set(),
+  [FeedViewType.List]: new Set(),
+  [FeedViewType.Card]: new Set(),
 }
 const emptyCategoryOpenStateByView: Record<FeedViewType, Record<string, boolean>> = {
   [FeedViewType.All]: {},
@@ -64,6 +66,8 @@ const emptyCategoryOpenStateByView: Record<FeedViewType, Record<string, boolean>
   [FeedViewType.Pictures]: {},
   [FeedViewType.SocialMedia]: {},
   [FeedViewType.Videos]: {},
+  [FeedViewType.List]: {},
+  [FeedViewType.Card]: {},
 }
 
 const defaultState: SubscriptionState = {
