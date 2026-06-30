@@ -6,7 +6,7 @@ import { useRouteParamsSelector } from "~/hooks/biz/useRouteParams"
 
 import type { EntryColumnWrapperProps } from "./types"
 
-const styles = tw`relative h-0 grow`
+const styles = tw`relative h-0 grow overflow-clip`
 const animationStyles = tw`duration-300 ease-in-out animate-in fade-in slide-in-from-bottom-24 f-motion-reduce:animate-none`
 
 export const EntryColumnWrapper = ({ ref, children, onScroll }: EntryColumnWrapperProps) => {
@@ -19,7 +19,7 @@ export const EntryColumnWrapper = ({ ref, children, onScroll }: EntryColumnWrapp
         mask={false}
         ref={ref}
         rootClassName="h-full"
-        viewportClassName={"[&>div]:grow flex"}
+        viewportClassName={"[&>div]:grow [&>div]:!min-w-0 [&>div]:!block flex"}
         onScroll={onScroll}
       >
         {children}

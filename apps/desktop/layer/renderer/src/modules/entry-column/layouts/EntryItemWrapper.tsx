@@ -152,7 +152,8 @@ export const EntryItemWrapper: FC<
 
   const isWide = !showEntryDetailsColumn
 
-  const Link = view === FeedViewType.SocialMedia ? "article" : NavLink
+  const Link =
+    view === FeedViewType.SocialMedia ? "article" : view === FeedViewType.List ? "div" : NavLink
   const isAll = view === FeedViewType.All
   return (
     <div
@@ -162,7 +163,7 @@ export const EntryItemWrapper: FC<
       style={style}
     >
       <Link
-        to={navigationPath}
+        {...(Link !== "div" && Link !== "article" ? { to: navigationPath } : ({} as any))}
         className={cn(
           "relative block cursor-button overflow-visible duration-200 hover:bg-theme-item-hover",
           !isWide ? "rounded-none @[650px]:rounded-md" : "rounded-md",
@@ -179,7 +180,7 @@ export const EntryItemWrapper: FC<
       >
         {children}
         <AnimatePresence>
-          {showAction && isWide && (
+          {showAction && isWide && view !== FeedViewType.List && (
             <ActionBar
               openContextMenu={() => {
                 const { x, y } = getMousePosition()

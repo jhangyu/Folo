@@ -22,6 +22,7 @@ import { useFeedQuery } from "~/queries/feed"
 import { useFeedHeaderTitle } from "~/store/feed/hooks"
 
 import { aiTimelineEnabledAtom } from "./atoms/ai-timeline"
+import { CardGrid } from "./card-grid"
 import { AITimelineLoadingOverlay } from "./components/ai-timeline-loading/AITimelineLoadingOverlay"
 import { EntryColumnWrapper } from "./components/entry-column-wrapper/EntryColumnWrapper"
 import { FooterMarkItem } from "./components/FooterMarkItem"
@@ -34,6 +35,7 @@ import { useEntryMarkReadHandler } from "./hooks/useEntryMarkReadHandler"
 import { useNavigateFirstEntry } from "./hooks/useNavigateFirstEntry"
 import { EntryListHeader } from "./layouts/EntryListHeader"
 import { EntryEmptyList, EntryList } from "./list"
+import { ListGrid } from "./list-grid"
 import { shouldScrollTimelineToTopOnRefreshStateChange } from "./refresh-reset"
 import {
   shouldResetScrollOnTimelineIdentityChange,
@@ -252,13 +254,14 @@ function EntryColumnContent() {
     <Focusable
       scope={HotkeyScope.Timeline}
       data-hide-in-print
-      className="relative flex h-full flex-1 flex-col @container"
-      onClick={() =>
+      className="relative flex h-full flex-1 flex-col overflow-clip @container"
+      onClick={() => {
+        if (view === FeedViewType.List || view === FeedViewType.Card) return
         navigate({
           view,
           entryId: null,
         })
-      }
+      }}
     >
       {entriesIds.length === 0 &&
         !state.isLoading &&
@@ -282,6 +285,30 @@ function EntryColumnContent() {
           ) : (
             <EntryEmptyList />
           )
+        ) : view === FeedViewType.Card ? (
+          <CardGrid
+            entriesIds={entriesIds}
+            view={view}
+            feedId={routeFeedId || ""}
+            hasNextPage={state.hasNextPage}
+            fetchNextPage={fetchNextPage}
+            refetch={actions.refetch}
+            Footer={
+              isCollection ? void 0 : <FooterMarkItem view={view} fetchedTime={state.fetchedTime} />
+            }
+          />
+        ) : view === FeedViewType.List ? (
+          <ListGrid
+            entriesIds={entriesIds}
+            view={view}
+            feedId={routeFeedId || ""}
+            hasNextPage={state.hasNextPage}
+            fetchNextPage={fetchNextPage}
+            refetch={actions.refetch}
+            Footer={
+              isCollection ? void 0 : <FooterMarkItem view={view} fetchedTime={state.fetchedTime} />
+            }
+          />
         ) : (
           <ListComponent
             gap={view === FeedViewType.SocialMedia ? 10 : undefined}

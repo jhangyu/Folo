@@ -3,13 +3,18 @@ import {
   useGlobalFocusableScopeSelector,
 } from "@follow/components/common/Focusable/hooks.js"
 import { useScrollViewElement } from "@follow/components/ui/scroll-area/hooks.js"
+import { FeedViewType } from "@follow/constants"
 import { useRefValue } from "@follow/hooks"
+import { unreadSyncService } from "@follow/store/unread/store"
 import { nextFrame } from "@follow/utils/dom"
 import { EventBus } from "@follow/utils/event-bus"
+import { useAtomValue, useSetAtom } from "jotai"
 import type { FC } from "react"
 import { memo, useEffect } from "react"
 import { toast } from "sonner"
 
+import { cardLightboxEntryIdAtom } from "~/atoms/card-lightbox"
+import { listExpandedEntryIdAtom } from "~/atoms/list-view"
 import { FocusablePresets } from "~/components/common/Focusable"
 import { useNavigateEntry } from "~/hooks/biz/useNavigateEntry"
 import { getRouteParams, useRouteEntryId } from "~/hooks/biz/useRouteParams"
@@ -29,6 +34,13 @@ export const EntryColumnShortcutHandler: FC<{
 
   const currentEntryIdRef = useRefValue(useRouteEntryId())
   const navigate = useNavigateEntry()
+
+  const setListExpandedId = useSetAtom(listExpandedEntryIdAtom)
+  const setCardLightboxId = useSetAtom(cardLightboxEntryIdAtom)
+  const listExpandedId = useAtomValue(listExpandedEntryIdAtom)
+  const cardLightboxId = useAtomValue(cardLightboxEntryIdAtom)
+  const listExpandedIdRef = useRefValue(listExpandedId)
+  const cardLightboxIdRef = useRefValue(cardLightboxId)
 
   useCommandBinding({
     commandId: COMMAND_ID.timeline.switchToNext,
@@ -60,7 +72,18 @@ export const EntryColumnShortcutHandler: FC<{
   useEffect(() => {
     return EventBus.subscribe(COMMAND_ID.timeline.switchToNext, () => {
       const data = dataRef.current
-      const currentActiveEntryIndex = data.indexOf(currentEntryIdRef.current || "")
+      const { view } = getRouteParams()
+
+      let currentId: string | undefined | null
+      if (view === FeedViewType.List) {
+        currentId = listExpandedIdRef.current
+      } else if (view === FeedViewType.Card) {
+        currentId = cardLightboxIdRef.current
+      } else {
+        currentId = currentEntryIdRef.current
+      }
+
+      const currentActiveEntryIndex = data.indexOf(currentId || "")
 
       const nextIndex = Math.min(currentActiveEntryIndex + 1, data.length - 1)
 
@@ -69,21 +92,50 @@ export const EntryColumnShortcutHandler: FC<{
         return
       }
 
-      handleScrollTo(nextIndex)
-      const nextId = data![nextIndex]
-      const { view } = getRouteParams()
+      if (view !== FeedViewType.List) {
+        handleScrollTo(nextIndex)
+      }
+      const nextId = data[nextIndex]
+      if (!nextId) return
 
-      navigate({
-        entryId: nextId,
-        view,
-      })
+      if (view === FeedViewType.List) {
+        setListExpandedId(nextId)
+        unreadSyncService.markEntryAsRead(nextId)
+      } else if (view === FeedViewType.Card) {
+        setCardLightboxId(nextId)
+      } else {
+        navigate({
+          entryId: nextId,
+          view,
+        })
+      }
     })
-  }, [currentEntryIdRef, dataRef, handleScrollTo, navigate, when])
+  }, [
+    currentEntryIdRef,
+    dataRef,
+    handleScrollTo,
+    navigate,
+    listExpandedIdRef,
+    cardLightboxIdRef,
+    setListExpandedId,
+    setCardLightboxId,
+  ])
 
   useEffect(() => {
     return EventBus.subscribe(COMMAND_ID.timeline.switchToPrevious, () => {
       const data = dataRef.current
-      const currentActiveEntryIndex = data.indexOf(currentEntryIdRef.current || "")
+      const { view } = getRouteParams()
+
+      let currentId: string | undefined | null
+      if (view === FeedViewType.List) {
+        currentId = listExpandedIdRef.current
+      } else if (view === FeedViewType.Card) {
+        currentId = cardLightboxIdRef.current
+      } else {
+        currentId = currentEntryIdRef.current
+      }
+
+      const currentActiveEntryIndex = data.indexOf(currentId || "")
 
       const nextIndex =
         currentActiveEntryIndex === -1 ? data.length - 1 : Math.max(0, currentActiveEntryIndex - 1)
@@ -93,17 +145,34 @@ export const EntryColumnShortcutHandler: FC<{
         return
       }
 
-      handleScrollTo(nextIndex)
-      const nextId = data![nextIndex]
+      if (view !== FeedViewType.List) {
+        handleScrollTo(nextIndex)
+      }
+      const nextId = data[nextIndex]
+      if (!nextId) return
 
-      const { view } = getRouteParams()
-
-      navigate({
-        entryId: nextId,
-        view,
-      })
+      if (view === FeedViewType.List) {
+        setListExpandedId(nextId)
+        unreadSyncService.markEntryAsRead(nextId)
+      } else if (view === FeedViewType.Card) {
+        setCardLightboxId(nextId)
+      } else {
+        navigate({
+          entryId: nextId,
+          view,
+        })
+      }
     })
-  }, [currentEntryIdRef, dataRef, handleScrollTo, navigate])
+  }, [
+    currentEntryIdRef,
+    dataRef,
+    handleScrollTo,
+    navigate,
+    listExpandedIdRef,
+    cardLightboxIdRef,
+    setListExpandedId,
+    setCardLightboxId,
+  ])
 
   useEffect(() => {
     return EventBus.subscribe(COMMAND_ID.timeline.refetch, () => {

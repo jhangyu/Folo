@@ -11,6 +11,8 @@ export interface ViewDefinition {
     | "feed_view_type.pictures"
     | "feed_view_type.social_media"
     | "feed_view_type.videos"
+    | "feed_view_type.list"
+    | "feed_view_type.card"
   icon: React.JSX.Element
   className: string
   peerClassName: string
@@ -128,6 +130,37 @@ const views: ViewDefinition[] = [
     view: FeedViewType.Notifications,
     // yellow-500
     activeColor: "#eab308",
+    switchable: true,
+  },
+  {
+    name: "feed_view_type.list",
+    icon: <i className="i-mgc-list-expansion-cute-fi" />,
+    className: "text-cyan-600 dark:text-cyan-500",
+    peerClassName: "peer-checked:text-cyan-600 peer-checked:dark:text-cyan-500",
+    mentionClassName:
+      "bg-cyan-600/10 text-cyan-600 border-cyan-600/20 hover:bg-cyan-600/20 hover:border-cyan-600/30",
+    backgroundClassName: "bg-cyan-600",
+    wideMode: true,
+    translation: "title,description",
+    view: FeedViewType.List,
+    // cyan-500
+    activeColor: "#06b6d4",
+    switchable: true,
+  },
+  {
+    name: "feed_view_type.card",
+    icon: <i className="i-mgc-grid-cute-re" />,
+    className: "text-orange-600 dark:text-orange-500",
+    peerClassName: "peer-checked:text-orange-600 peer-checked:dark:text-orange-500",
+    mentionClassName:
+      "bg-orange-600/10 text-orange-600 border-orange-600/20 hover:bg-orange-600/20 hover:border-orange-600/30",
+    backgroundClassName: "bg-orange-600",
+    gridMode: true,
+    wideMode: true,
+    translation: "title,description",
+    view: FeedViewType.Card,
+    // orange-500
+    activeColor: "#f97316",
     switchable: true,
   },
 ]
