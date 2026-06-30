@@ -14,6 +14,8 @@ const viewsRenderType = {
     FeedViewType.Audios,
     FeedViewType.Notifications,
     FeedViewType.SocialMedia,
+    FeedViewType.List,
+    FeedViewType.Card,
   ],
   Picture: [FeedViewType.Pictures],
   Grid: [FeedViewType.Videos],
