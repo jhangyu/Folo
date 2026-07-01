@@ -186,9 +186,8 @@ export function ListViewItem({
           {/* Title */}
           <span
             className={cn(
-              "min-w-0 truncate text-sm",
-              !isRead ? "font-medium text-text" : "text-text",
-              dimmed && "text-text-tertiary",
+              "min-w-0 truncate text-sm font-medium",
+              dimmed ? "text-text-tertiary" : read ? "text-text-secondary" : "text-text",
             )}
           >
             {entry.title}
@@ -198,8 +197,8 @@ export function ListViewItem({
           {entry.description && (
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-xs text-text-secondary",
-                dimmed && "text-text-tertiary",
+                "min-w-0 flex-1 truncate text-xs",
+                read ? "text-text-tertiary" : "text-text-secondary",
               )}
             >
               <span className="mr-1">·</span>

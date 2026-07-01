@@ -5,7 +5,7 @@ import { cn } from "@follow/utils/utils"
 import { useAtomValue, useSetAtom } from "jotai"
 import type { Variants } from "motion/react"
 import { AnimatePresence } from "motion/react"
-import { memo, useCallback, useEffect, useMemo } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
 
 import { cardLightboxEntryIdAtom } from "~/atoms/card-lightbox"
 import { m } from "~/components/common/Motion"
@@ -73,6 +73,7 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
   const setEntryId = useSetAtom(cardLightboxEntryIdAtom)
   const navigate = useNavigateEntry()
   const { view } = useRouteParams()
+  const panelRef = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
     setEntryId(null)
     navigate({ view, entryId: null })
@@ -87,19 +88,30 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
     unreadSyncService.markEntryAsRead(entryId)
   }, [entryId])
 
+  // Focus the panel to keep Timeline scope active for keyboard shortcuts
+  useEffect(() => {
+    panelRef.current?.focus()
+  }, [entryId])
+
   // Keyboard: Escape → close, ← / → → navigate
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       switch (e.key) {
         case "Escape": {
+          e.stopPropagation()
+          e.preventDefault()
           close()
           break
         }
         case "ArrowLeft": {
+          e.stopPropagation()
+          e.preventDefault()
           if (prevId) setEntryId(prevId)
           break
         }
         case "ArrowRight": {
+          e.stopPropagation()
+          e.preventDefault()
           if (nextId) setEntryId(nextId)
           break
         }
@@ -139,7 +151,9 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
 
       {/* Main panel — stops overlay click from propagating */}
       <m.div
-        className="relative flex max-h-[90vh] w-[clamp(45ch,80vw,90%)] flex-col overflow-y-auto rounded-xl bg-background shadow-2xl"
+        ref={panelRef}
+        tabIndex={-1}
+        className="relative flex max-h-[90vh] w-[clamp(45ch,80vw,90%)] flex-col overflow-y-auto rounded-xl bg-background shadow-2xl outline-none"
         variants={panelVariants}
         initial="hidden"
         animate="visible"

@@ -159,10 +159,9 @@ export function AllItem({ entryId, translation, currentFeedTitle }: UniversalIte
         <div
           className={cn(
             "relative flex items-center",
-            "text-text",
             !!isInCollection && "pr-5",
             entry?.title ? "font-medium" : "text-[13px]",
-            isRead && dimRead && "text-text-secondary",
+            isRead && dimRead ? "text-text-tertiary" : isRead ? "text-text-secondary" : "text-text",
           )}
         >
           <EllipsisHorizontalTextWithTooltip>
@@ -188,8 +187,7 @@ export function AllItem({ entryId, translation, currentFeedTitle }: UniversalIte
         <div
           className={cn(
             "ml-4 truncate text-[13px]",
-            "text-text-secondary",
-            isRead && dimRead && "text-text-tertiary",
+            isRead ? "text-text-tertiary" : "text-text-secondary",
           )}
         >
           <EntryTranslation
@@ -200,7 +198,7 @@ export function AllItem({ entryId, translation, currentFeedTitle }: UniversalIte
         </div>
       </div>
 
-      <div className="ml-4 shrink-0 text-xs text-text-secondary">
+      <div className="ml-4 shrink-0 text-xs text-text-tertiary">
         {!!displayTime && <RelativeTime date={displayTime} postfix="" />}
       </div>
     </div>

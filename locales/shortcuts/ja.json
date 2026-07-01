@@ -67,6 +67,8 @@
   "command.timeline.switch_to_next.title": "次のタイムラインに切り替え",
   "command.timeline.switch_to_previous.description": "前のタイムラインアイテムに切り替え",
   "command.timeline.switch_to_previous.title": "前のタイムラインに切り替え",
+  "command.timeline.toggle_expand.description": "リストまたはカードビューで現在の記事の展開/折りたたみを切り替えます。",
+  "command.timeline.toggle_expand.title": "記事の展開切り替え",
   "command.timeline.toggle_unread_only.description": "タイムライン内の未読のみモードを有効/無効にします。",
   "command.timeline.toggle_unread_only.title": "未読のみの切り替え",
   "settings.shortcuts.conflict": "ショートカットの競合",

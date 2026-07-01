@@ -185,9 +185,7 @@ export function ListItem({
         <div
           className={cn(
             "flex min-w-0 items-center gap-1 text-[10px] font-bold",
-            "text-text-secondary",
-            isInCollection && "text-text-secondary",
-            isRead && dimRead && "text-text-tertiary",
+            isRead ? "text-text-tertiary" : "text-text-secondary",
           )}
         >
           <EllipsisHorizontalTextWithTooltip className="truncate">
@@ -203,10 +201,9 @@ export function ListItem({
         <div
           className={cn(
             "relative my-0.5 break-words",
-            "text-text",
             !!isInCollection && "pr-5",
             entry?.title ? "font-medium" : "text-[13px]",
-            isRead && dimRead && "text-text-secondary",
+            isRead && dimRead ? "text-text-tertiary" : isRead ? "text-text-secondary" : "text-text",
           )}
         >
           {entry?.title ? (
@@ -225,13 +222,7 @@ export function ListItem({
           {!!isInCollection && <StarIcon className="absolute right-0 top-0" />}
         </div>
         {!simple && (
-          <div
-            className={cn(
-              "text-[13px]",
-              "text-text-secondary",
-              isRead && dimRead && "text-text-tertiary",
-            )}
-          >
+          <div className={cn("text-[13px]", isRead ? "text-text-tertiary" : "text-text-secondary")}>
             <EntryTranslation
               className={cn("autospace-normal hyphens-auto", lineClamp.description)}
               source={entry?.description}

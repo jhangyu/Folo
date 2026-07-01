@@ -17,6 +17,7 @@ export const defaultCommandShortcuts = {
 
   // Subscription commands
   [COMMAND_ID.subscription.markAllAsRead]: transformShortcut("Shift+$mod+A"),
+  [COMMAND_ID.timeline.toggleExpand]: "E",
   [COMMAND_ID.subscription.openInBrowser]: "O",
   [COMMAND_ID.subscription.openSiteInBrowser]: transformShortcut("$mod+O"),
   [COMMAND_ID.subscription.previousSubscription]: "K, ArrowUp",
@@ -93,6 +94,7 @@ export const allowCustomizeCommands = new Set([
 
   COMMAND_ID.timeline.refetch,
   COMMAND_ID.timeline.unreadOnly,
+  COMMAND_ID.timeline.toggleExpand,
 
   COMMAND_ID.entry.copyLink,
   COMMAND_ID.entry.copyTitle,

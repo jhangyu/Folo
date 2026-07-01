@@ -67,6 +67,8 @@
   "command.timeline.switch_to_next.title": "Passer à la chronologie suivante",
   "command.timeline.switch_to_previous.description": "Passer à l'élément précédent de la chronologie.",
   "command.timeline.switch_to_previous.title": "Passer à la chronologie précédente",
+  "command.timeline.toggle_expand.description": "Basculer le développement/repliement de l'article actuel en vue Liste ou Carte.",
+  "command.timeline.toggle_expand.title": "Basculer l'expansion de l'article",
   "command.timeline.toggle_unread_only.description": "Activer/Désactiver le mode non lu uniquement dans la chronologie.",
   "command.timeline.toggle_unread_only.title": "Basculer Non lu uniquement",
   "settings.shortcuts.conflict": "Conflit de raccourci",

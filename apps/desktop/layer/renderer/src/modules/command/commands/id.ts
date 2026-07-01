@@ -59,6 +59,7 @@ export const COMMAND_ID = {
   timeline: {
     switchToNext: "timeline:switch-to-next",
     switchToPrevious: "timeline:switch-to-previous",
+    toggleExpand: "timeline:toggle-expand",
     refetch: "timeline:refetch",
     unreadOnly: "timeline:unread-only",
   },

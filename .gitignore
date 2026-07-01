@@ -58,6 +58,13 @@ apps/forage/data/
 apps/forage/uploads/
 apps/forage/tests/results.json
 
+# docker-compose runtime volumes
+/data/
+
+# Python cache / backups
+__pycache__/
+*.bak-*
+
 # Session logs
 docs/logs/
 

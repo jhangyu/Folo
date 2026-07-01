@@ -6,6 +6,7 @@ import { useSetAtom } from "jotai"
 import { useCallback } from "react"
 
 import { cardLightboxEntryIdAtom } from "~/atoms/card-lightbox"
+import { useGeneralSettingKey } from "~/atoms/settings/general"
 import { RelativeTime } from "~/components/ui/datetime"
 import { Media } from "~/components/ui/media/Media"
 import { useEntryIsRead } from "~/hooks/biz/useAsRead"
@@ -28,6 +29,7 @@ export function CardItem({ entryId }: UniversalItemProps) {
 
   const feed = useFeedById(entry?.feedId)
   const asRead = useEntryIsRead(entryId)
+  const dimRead = useGeneralSettingKey("dimRead")
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -79,7 +81,12 @@ export function CardItem({ entryId }: UniversalItemProps) {
       {/* Text area */}
       <div className="shrink-0 p-3">
         {/* Source + time row */}
-        <div className="flex items-center gap-1 truncate text-xs text-text-secondary">
+        <div
+          className={cn(
+            "flex items-center gap-1 truncate text-xs",
+            asRead ? "text-text-tertiary" : "text-text-secondary",
+          )}
+        >
           <FeedIcon target={feed} noMargin className="mr-0 size-3.5 shrink-0" />
           <FeedTitle feed={feed} className="min-w-0 truncate text-xs" />
           <span className="shrink-0">·</span>
@@ -91,8 +98,8 @@ export function CardItem({ entryId }: UniversalItemProps) {
         {/* Article title — 2 lines max */}
         <div
           className={cn(
-            "mt-1 line-clamp-2 text-sm font-semibold text-text",
-            asRead && "font-normal",
+            "mt-1 line-clamp-2 text-sm font-medium",
+            asRead && dimRead ? "text-text-tertiary" : asRead ? "text-text-secondary" : "text-text",
           )}
         >
           {entry.title}
@@ -100,7 +107,14 @@ export function CardItem({ entryId }: UniversalItemProps) {
 
         {/* Description — 1 line max */}
         {entry.description && (
-          <div className="mt-0.5 line-clamp-1 text-xs text-text-secondary">{entry.description}</div>
+          <div
+            className={cn(
+              "mt-0.5 line-clamp-1 text-xs",
+              asRead ? "text-text-tertiary" : "text-text-secondary",
+            )}
+          >
+            {entry.description}
+          </div>
         )}
       </div>
     </div>

@@ -67,6 +67,8 @@
   "command.timeline.switch_to_next.title": "切换到下一个时间线",
   "command.timeline.switch_to_previous.description": "切换到上一个时间线项目。",
   "command.timeline.switch_to_previous.title": "切换到上一个时间线",
+  "command.timeline.toggle_expand.description": "在列表或卡片视图中切换展开/收起当前文章。",
+  "command.timeline.toggle_expand.title": "切换展开文章",
   "command.timeline.toggle_unread_only.description": "在时间线中启用或停用仅显示未读模式。",
   "command.timeline.toggle_unread_only.title": "切换仅显示未读",
   "settings.shortcuts.conflict": "快捷键冲突",

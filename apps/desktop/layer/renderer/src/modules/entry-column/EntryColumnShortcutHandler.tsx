@@ -17,7 +17,7 @@ import { cardLightboxEntryIdAtom } from "~/atoms/card-lightbox"
 import { listExpandedEntryIdAtom } from "~/atoms/list-view"
 import { FocusablePresets } from "~/components/common/Focusable"
 import { useNavigateEntry } from "~/hooks/biz/useNavigateEntry"
-import { getRouteParams, useRouteEntryId } from "~/hooks/biz/useRouteParams"
+import { getRouteParams, useRouteEntryId, useRouteParamsSelector } from "~/hooks/biz/useRouteParams"
 
 import { COMMAND_ID } from "../command/commands/id"
 import { useCommandBinding } from "../command/hooks/use-command-binding"
@@ -53,6 +53,49 @@ export const EntryColumnShortcutHandler: FC<{
   })
 
   useCommandBinding({
+    commandId: COMMAND_ID.timeline.toggleExpand,
+    when,
+  })
+
+  const activeWideEntryId = listExpandedId ?? cardLightboxId
+  const wideWhen = when && !!activeWideEntryId
+  const wideEntryId = activeWideEntryId || ""
+  const view = useRouteParamsSelector((s) => s.view)
+
+  const layoutWhen = when && !activeWideEntryId
+
+  useCommandBinding({
+    when: wideWhen,
+    commandId: COMMAND_ID.entry.read,
+    args: [{ entryId: wideEntryId }],
+  })
+  useCommandBinding({
+    when: wideWhen,
+    commandId: COMMAND_ID.entry.star,
+    args: [{ entryId: wideEntryId, view: view ?? FeedViewType.Articles }],
+  })
+  useCommandBinding({
+    when: wideWhen,
+    commandId: COMMAND_ID.entry.openInBrowser,
+    args: [{ entryId: wideEntryId }],
+  })
+  useCommandBinding({
+    when: wideWhen,
+    commandId: COMMAND_ID.entry.copyLink,
+    args: [{ entryId: wideEntryId }],
+  })
+  useCommandBinding({
+    when: wideWhen,
+    commandId: COMMAND_ID.entry.copyTitle,
+    args: [{ entryId: wideEntryId }],
+  })
+  useCommandBinding({
+    when: wideWhen,
+    commandId: COMMAND_ID.entry.share,
+    args: [{ entryId: wideEntryId }],
+  })
+
+  useCommandBinding({
     commandId: COMMAND_ID.timeline.refetch,
     when,
   })
@@ -60,13 +103,13 @@ export const EntryColumnShortcutHandler: FC<{
   useCommandHotkey({
     commandId: COMMAND_ID.layout.focusToEntryRender,
     shortcut: "Enter, L, ArrowRight",
-    when,
+    when: layoutWhen,
   })
 
   useCommandHotkey({
     commandId: COMMAND_ID.layout.focusToSubscription,
     shortcut: "Backspace, Escape, H, ArrowLeft",
-    when,
+    when: layoutWhen,
   })
 
   useEffect(() => {
@@ -173,6 +216,34 @@ export const EntryColumnShortcutHandler: FC<{
     setListExpandedId,
     setCardLightboxId,
   ])
+
+  useEffect(() => {
+    return EventBus.subscribe(COMMAND_ID.timeline.toggleExpand, () => {
+      const data = dataRef.current
+      const { view } = getRouteParams()
+
+      if (view === FeedViewType.List) {
+        const currentId = listExpandedIdRef.current
+        if (currentId) {
+          setListExpandedId(null)
+        } else {
+          const firstId = data[0]
+          if (firstId) {
+            setListExpandedId(firstId)
+            unreadSyncService.markEntryAsRead(firstId)
+          }
+        }
+      } else if (view === FeedViewType.Card) {
+        const currentId = cardLightboxIdRef.current
+        if (currentId) {
+          setCardLightboxId(null)
+        } else {
+          const firstId = data[0]
+          if (firstId) setCardLightboxId(firstId)
+        }
+      }
+    })
+  }, [dataRef, listExpandedIdRef, cardLightboxIdRef, setListExpandedId, setCardLightboxId])
 
   useEffect(() => {
     return EventBus.subscribe(COMMAND_ID.timeline.refetch, () => {

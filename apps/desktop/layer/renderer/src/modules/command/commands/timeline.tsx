@@ -11,12 +11,14 @@ declare module "@follow/utils/event-bus" {
   interface EventBusMap {
     "timeline:switch-to-next": never
     "timeline:switch-to-previous": never
+    "timeline:toggle-expand": never
     "timeline:refetch": never
     "timeline:enter": never
   }
 }
 
 const category: CommandCategory = "category.timeline"
+const subscriptionCategory: CommandCategory = "category.subscription"
 export const useRegisterTimelineCommand = () => {
   const { t } = useTranslation("shortcuts")
   useRegisterCommandEffect([
@@ -41,6 +43,17 @@ export const useRegisterTimelineCommand = () => {
       category,
       run: () => {
         EventBus.dispatch("timeline:switch-to-previous")
+      },
+    },
+    {
+      id: COMMAND_ID.timeline.toggleExpand,
+      label: {
+        title: t("command.timeline.toggle_expand.title"),
+        description: t("command.timeline.toggle_expand.description"),
+      },
+      category: subscriptionCategory,
+      run: () => {
+        EventBus.dispatch("timeline:toggle-expand")
       },
     },
     {
@@ -88,8 +101,14 @@ export type UnreadOnlyTimelineCommand = Command<{
   fn: (unreadOnly: boolean) => void
 }>
 
+export type ToggleExpandTimelineCommand = Command<{
+  id: typeof COMMAND_ID.timeline.toggleExpand
+  fn: () => void
+}>
+
 export type TimelineCommand =
   | SwitchToNextTimelineCommand
   | SwitchToPreviousTimelineCommand
+  | ToggleExpandTimelineCommand
   | RefetchTimelineCommand
   | UnreadOnlyTimelineCommand
