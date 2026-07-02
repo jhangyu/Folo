@@ -5,6 +5,7 @@ import { Hono } from "hono"
 import { logger } from "hono/logger"
 import { rateLimiter } from "hono-rate-limiter"
 
+import { migrateDatabase } from "./db/migrate"
 import { env } from "./env"
 import { startBoss } from "./lib/boss"
 import { registerFeedCrawler } from "./lib/feed-crawler"
@@ -121,21 +122,29 @@ app.all("/array/*", (c) => c.json({}))
 app.onError(errorHandler)
 app.notFound(notFoundHandler)
 
-startBoss()
-  .then(() => registerFeedCrawler())
-  .then(() => console.info("feed crawler registered"))
-  .catch((err) => console.error("pg-boss/crawler start failed:", err))
+async function startServer() {
+  await migrateDatabase()
 
-// Start server
-serve(
-  {
-    fetch: app.fetch,
-    port: env.PORT,
-  },
-  (info) => {
-    console.info(`🚀 Server running at http://localhost:${info.port}`)
-    console.info(`   Environment: ${env.NODE_ENV}`)
-  },
-)
+  startBoss()
+    .then(() => registerFeedCrawler())
+    .then(() => console.info("feed crawler registered"))
+    .catch((err) => console.error("pg-boss/crawler start failed:", err))
+
+  serve(
+    {
+      fetch: app.fetch,
+      port: env.PORT,
+    },
+    (info) => {
+      console.info(`🚀 Server running at http://localhost:${info.port}`)
+      console.info(`   Environment: ${env.NODE_ENV}`)
+    },
+  )
+}
+
+startServer().catch((error) => {
+  console.error("server startup failed:", error)
+  throw error
+})
 
 export default app

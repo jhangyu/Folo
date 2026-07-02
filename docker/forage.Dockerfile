@@ -33,6 +33,7 @@ RUN addgroup --system --gid 1001 forage-group && \
     adduser --system --uid 1001 forage
 
 COPY --from=builder --chown=forage:forage-group /build/apps/forage/dist/forage.bundle.js ./forage.bundle.js
+COPY --from=builder --chown=forage:forage-group /build/apps/forage/drizzle ./drizzle
 
 USER forage
 EXPOSE 3000
