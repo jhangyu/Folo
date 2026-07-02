@@ -90,6 +90,24 @@ vi.mock("../src/cache/index.ts", () => ({
   invalidateCache: vi.fn().mockResolvedValue(),
 }))
 
+vi.mock("../src/lib/safe-fetch.ts", () => ({
+  safeFetch: vi.fn().mockResolvedValue({
+    response: new Response("", { status: 200 }),
+    text: () => "",
+    bytes: new Uint8Array(0),
+  }),
+  assertSafeUrl: vi.fn().mockResolvedValue(),
+  isBlockedUrl: vi.fn().mockResolvedValue(false),
+  SafeFetchError: class SafeFetchError extends Error {
+    code: string
+    constructor(message: string, code: string) {
+      super(message)
+      this.name = "SafeFetchError"
+      this.code = code
+    }
+  },
+}))
+
 vi.mock("../src/auth/index.ts", () => ({
   auth: {
     api: {

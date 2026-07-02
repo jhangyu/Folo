@@ -7,7 +7,7 @@ import { rateLimiter } from "hono-rate-limiter"
 
 import { migrateDatabase } from "./db/migrate"
 import { env } from "./env"
-import { startBoss } from "./lib/boss"
+import { startBoss, stopBoss } from "./lib/boss"
 import { registerFeedCrawler } from "./lib/feed-crawler"
 import { authMiddleware, corsMiddleware, errorHandler, notFoundHandler } from "./middleware"
 import { actionsRoute } from "./routes/actions"
@@ -146,5 +146,24 @@ startServer().catch((error) => {
   console.error("server startup failed:", error)
   throw error
 })
+
+// Graceful shutdown: let pg-boss finish in-flight jobs before the process exits on deploy.
+let shuttingDown = false
+async function shutdown(signal: NodeJS.Signals) {
+  if (shuttingDown) return
+  shuttingDown = true
+  console.info(`${signal} received, shutting down gracefully...`)
+  try {
+    await stopBoss()
+  } catch (error) {
+    console.error("Error stopping pg-boss:", error)
+  } finally {
+    // eslint-disable-next-line unicorn/no-process-exit -- intentional process lifecycle exit after graceful shutdown
+    process.exit(0)
+  }
+}
+
+process.on("SIGTERM", () => void shutdown("SIGTERM"))
+process.on("SIGINT", () => void shutdown("SIGINT"))
 
 export default app

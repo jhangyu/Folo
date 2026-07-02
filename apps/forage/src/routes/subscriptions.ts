@@ -5,11 +5,23 @@ import { z } from "zod"
 
 import type { SubscriptionInsert } from "../db"
 import { db, feedsTable, listsTable, subscriptionsTable, usersTable } from "../db"
+import { boss } from "../lib/boss"
 import { scheduleFeedRefresh } from "../lib/feed-crawler"
 import { generateSnowflakeId } from "../lib/id"
+import { FEED_REFRESH_QUEUE } from "../lib/queues"
 import { parseRSSXML } from "../lib/rss-parser"
+import { safeFetch } from "../lib/safe-fetch"
 import type { AuthVariables } from "../middleware"
 import { requireAuth } from "../middleware"
+
+// Splits an array into fixed-size chunks so a single OPML import can't build one giant SQL statement.
+function chunkArray<T>(arr: T[], size: number): T[][] {
+  const chunks: T[][] = []
+  for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size))
+  return chunks
+}
+
+const IMPORT_CHUNK_SIZE = 500
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
@@ -188,24 +200,23 @@ app.post("/", async (c) => {
     } else {
       const newFeedId = generateSnowflakeId()
 
-      // Fetch RSS to get feed metadata
+      // Fetch RSS to get feed metadata (5s cap — perf review MEDIUM: avoid blocking request)
       let feedTitle = title ?? null
       let feedDescription: string | null = null
       let feedSiteUrl: string | null = null
       try {
-        const rssResponse = await fetch(url, {
-          headers: { "User-Agent": "Folo/1.0 RSS Reader" },
-          signal: AbortSignal.timeout(15000),
+        const { response: rssResponse, text } = await safeFetch(url, {
+          timeoutMs: 5000,
         })
         if (rssResponse.ok) {
-          const xml = await rssResponse.text()
+          const xml = text()
           const parsed = parseRSSXML(xml)
           feedTitle = feedTitle || parsed.title || null
           feedDescription = parsed.description || null
           feedSiteUrl = parsed.siteUrl || null
         }
       } catch {
-        // RSS fetch failed, proceed with bare record
+        // RSS fetch failed (SSRF blocked, timeout, etc.), proceed with bare record
       }
 
       await db
@@ -479,62 +490,143 @@ app.post("/import", async (c) => {
 
   const toImport = selectedUrls ? allSubs.filter((s) => selectedUrls!.has(s.url)) : allSubs
 
-  const successfulItems: string[] = []
-  const conflictItems: string[] = []
-  const parsedErrorItems: string[] = []
+  // GOTCHA: drizzle inArray() throws on empty arrays -- guard the zero-feed OPML case up front.
+  if (toImport.length === 0) {
+    return c.json({
+      code: 0,
+      data: { successfulItems: [], conflictItems: [], parsedErrorItems: [] },
+    })
+  }
 
-  for (const sub of toImport) {
-    try {
-      // 1. Upsert feed row (create if URL not known)
-      const newFeedId = generateSnowflakeId()
-      const feedRows = await db
-        .insert(feedsTable)
-        .values({
-          id: newFeedId,
-          url: sub.url,
-          title: sub.title,
-          siteUrl: sub.siteUrl ?? null,
-        })
-        .onConflictDoUpdate({
-          target: feedsTable.url,
-          set: { title: sub.title, updatedAt: new Date() },
-        })
-        .returning({ id: feedsTable.id })
-        .execute()
+  // Dedupe by URL within this OPML payload (last occurrence wins) so batched statements never
+  // attempt to insert/select the same URL twice.
+  const subsByUrl = new Map<string, ParsedOpmlSubscription>()
+  for (const sub of toImport) subsByUrl.set(sub.url, sub)
+  const uniqueSubs = [...subsByUrl.values()]
 
-      const feedId = feedRows[0]?.id ?? newFeedId
+  let successfulItems: string[] = []
+  let conflictItems: string[] = []
+  let parsedErrorItems: string[] = []
+  let newlyImportedFeedIds: string[] = []
 
-      // 2. Check for existing subscription (conflict detection)
-      const existingSub = await db
-        .select({ id: subscriptionsTable.id })
-        .from(subscriptionsTable)
-        .where(and(eq(subscriptionsTable.userId, userId), eq(subscriptionsTable.feedId, feedId)))
-        .execute()
+  try {
+    await db.transaction(async (tx) => {
+      const localSuccessful: string[] = []
+      const localConflict: string[] = []
+      const localParsedError: string[] = []
+      const localNewFeedIds: string[] = []
 
-      if (existingSub.length > 0) {
-        conflictItems.push(sub.url)
-        continue
+      // 1. Bulk-insert feed rows for URLs we've never seen. DO NOTHING on conflict -- an OPML
+      // import from one user must never overwrite the shared feeds row (title, etc.) that other
+      // subscribers already see; per-user naming lives on subscriptions.title instead.
+      for (const batch of chunkArray(uniqueSubs, IMPORT_CHUNK_SIZE)) {
+        await tx
+          .insert(feedsTable)
+          .values(
+            batch.map((sub) => ({
+              id: generateSnowflakeId(),
+              url: sub.url,
+              title: sub.title,
+              siteUrl: sub.siteUrl ?? null,
+            })),
+          )
+          .onConflictDoNothing({ target: feedsTable.url })
+          .execute()
       }
 
-      // 3. Insert subscription
-      await db
-        .insert(subscriptionsTable)
-        .values({
-          id: generateSnowflakeId(),
-          userId,
-          feedId,
-          type: "feed",
-          view: 0,
-          category: sub.category || null,
-          isPrivate: false,
-        })
-        .execute()
+      // 2. Resolve feed ids for every imported URL. onConflictDoNothing doesn't return the rows
+      // that already existed, so we re-select by URL to get the full id set (new + pre-existing).
+      const feedIdByUrl = new Map<string, string>()
+      const urls = uniqueSubs.map((s) => s.url)
+      for (const batch of chunkArray(urls, IMPORT_CHUNK_SIZE)) {
+        if (batch.length === 0) continue
+        const rows = await tx
+          .select({ id: feedsTable.id, url: feedsTable.url })
+          .from(feedsTable)
+          .where(inArray(feedsTable.url, batch))
+          .execute()
+        for (const row of rows) feedIdByUrl.set(row.url, row.id)
+      }
 
-      successfulItems.push(sub.url)
-    } catch (err) {
-      console.error("OPML import error for", sub.url, err)
-      parsedErrorItems.push(sub.url)
-    }
+      const allFeedIds = [...new Set(feedIdByUrl.values())]
+      if (allFeedIds.length === 0) {
+        localParsedError.push(...uniqueSubs.map((s) => s.url))
+      } else {
+        // 3. One batched lookup of this user's existing subscriptions among the resolved feed
+        // ids, instead of a per-item select-then-insert (which races under concurrent imports).
+        const existingFeedIds = new Set<string>()
+        for (const batch of chunkArray(allFeedIds, IMPORT_CHUNK_SIZE)) {
+          const rows = await tx
+            .select({ feedId: subscriptionsTable.feedId })
+            .from(subscriptionsTable)
+            .where(
+              and(eq(subscriptionsTable.userId, userId), inArray(subscriptionsTable.feedId, batch)),
+            )
+            .execute()
+          for (const row of rows) if (row.feedId) existingFeedIds.add(row.feedId)
+        }
+
+        // 4. Classify each outline and build the batched subscription insert. Store the OPML
+        // outline title per-user on subscriptions.title; category maps to subscription.category.
+        const newSubs: SubscriptionInsert[] = []
+        for (const sub of uniqueSubs) {
+          const feedId = feedIdByUrl.get(sub.url)
+          if (!feedId) {
+            localParsedError.push(sub.url)
+            continue
+          }
+          if (existingFeedIds.has(feedId)) {
+            localConflict.push(sub.url)
+            continue
+          }
+          newSubs.push({
+            id: generateSnowflakeId(),
+            userId,
+            feedId,
+            type: "feed",
+            view: 0,
+            category: sub.category || null,
+            title: sub.title || null,
+            isPrivate: false,
+          })
+          localNewFeedIds.push(feedId)
+          localSuccessful.push(sub.url)
+        }
+
+        for (const batch of chunkArray(newSubs, IMPORT_CHUNK_SIZE)) {
+          if (batch.length === 0) continue
+          await tx.insert(subscriptionsTable).values(batch).onConflictDoNothing().execute()
+        }
+      }
+
+      successfulItems = localSuccessful
+      conflictItems = localConflict
+      parsedErrorItems = localParsedError
+      newlyImportedFeedIds = localNewFeedIds
+    })
+  } catch (err) {
+    console.error("OPML import transaction failed:", err)
+    // Whole batch rolled back -- report every requested URL as failed rather than guessing which
+    // ones landed, keeping the response shape identical to the per-item error path.
+    return c.json({
+      code: 0,
+      data: {
+        successfulItems: [],
+        conflictItems: [],
+        parsedErrorItems: uniqueSubs.map((s) => s.url),
+      },
+    })
+  }
+
+  // CRITICAL fix: schedule a refresh for every newly-imported feed after the transaction commits,
+  // mirroring the batch-enqueue pattern used by the feed-refresh-all cron (feed-crawler.ts).
+  if (newlyImportedFeedIds.length > 0) {
+    await boss
+      .insert(
+        FEED_REFRESH_QUEUE,
+        newlyImportedFeedIds.map((feedId) => ({ data: { feedId }, singletonKey: feedId })),
+      )
+      .catch((e) => console.error("boss.insert(feed-refresh) failed for OPML import:", e))
   }
 
   return c.json({ code: 0, data: { successfulItems, conflictItems, parsedErrorItems } })

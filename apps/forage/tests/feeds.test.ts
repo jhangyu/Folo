@@ -270,21 +270,19 @@ describe("POST /feeds/claim/challenge — Submit an ownership claim challenge to
     vi.mocked((db as any).execute).mockResolvedValueOnce([
       { id: "feed_abc123", url: "https://example.com/feed.xml", ownerUserId: null },
     ])
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        text: vi
-          .fn()
-          .mockResolvedValue(
-            JSON.stringify({ follow_challenge: { userId: "test-user-id", feedId: "feed_abc123" } }),
-          ),
-      }),
-    )
+    const { safeFetch: safeFetchMock } = await import("../src/lib/safe-fetch")
+    const challengeContent = JSON.stringify({
+      follow_challenge: { userId: "test-user-id", feedId: "feed_abc123" },
+    })
+    vi.mocked(safeFetchMock).mockResolvedValueOnce({
+      response: new Response(challengeContent, { status: 200 }),
+      text: () => challengeContent,
+      bytes: new TextEncoder().encode(challengeContent),
+    })
     const { status, body } = await makeJsonRequest("POST", "/feeds/claim/challenge", {
       auth: true,
       body: { feedId: "feed_abc123" },
     })
-    vi.unstubAllGlobals()
     expect(status).toBe(200)
     expect(body).toMatchObject({ code: 0, data: null })
   })

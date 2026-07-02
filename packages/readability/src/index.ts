@@ -53,7 +53,15 @@ export async function readability(baseUrl: string) {
     },
   }).then(decodeResponseBodyChars)
 
-  const sanitizedDocumentString = sanitizeHTMLString(dirtyDocumentString)
+  return readabilityFromHtml(dirtyDocumentString, baseUrl)
+}
+
+/**
+ * Parse pre-fetched HTML with readability. Use this when the caller has already
+ * fetched the page (e.g. via a SSRF-safe fetch) and wants to avoid a second fetch.
+ */
+export function readabilityFromHtml(html: string, baseUrl: string) {
+  const sanitizedDocumentString = sanitizeHTMLString(html)
   const baseOrigin = new URL(baseUrl).origin
 
   // FIXME: linkedom does not handle relative addresses in strings. Refer to

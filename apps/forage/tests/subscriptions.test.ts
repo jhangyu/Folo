@@ -3,9 +3,46 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { auth } from "../src/auth"
 import { db } from "../src/db"
 import app from "../src/index"
+import { boss } from "../src/lib/boss"
 import { makeJsonRequest, makeRequest, TEST_SESSION } from "./helpers"
 
 const TEST_COOKIE = "better-auth.session_token=test-session-token"
+
+// Builds a standalone tx mock (independent from the shared txChain in tests/setup.ts) so each
+// `.execute()` call inside `db.transaction(async (tx) => ...)` can return a distinct, ordered
+// result -- needed to simulate the multi-step batched OPML import (insert feeds -> select ids ->
+// select existing subs -> insert subscriptions).
+function makeTxMock(executeResults: unknown[][]) {
+  let call = 0
+  const chain: Record<string, any> = {}
+  const chainMethods = [
+    "insert",
+    "values",
+    "onConflictDoNothing",
+    "onConflictDoUpdate",
+    "select",
+    "from",
+    "where",
+    "update",
+    "set",
+    "delete",
+  ]
+  for (const m of chainMethods) chain[m] = vi.fn().mockReturnValue(chain)
+  chain.execute = vi.fn().mockImplementation(() => Promise.resolve(executeResults[call++] ?? []))
+  return chain
+}
+
+function buildOpml(entries: { url: string; title: string; category?: string }[]): string {
+  const outlines = entries
+    .map(
+      (e) =>
+        `<outline type="rss" text="${e.title}" title="${e.title}" xmlUrl="${e.url}"${
+          e.category ? ` category="${e.category}"` : ""
+        }/>`,
+    )
+    .join("")
+  return `<?xml version="1.0"?><opml version="2.0"><body>${outlines}</body></opml>`
+}
 
 beforeEach(() => {
   vi.mocked(auth.api.getSession).mockResolvedValue(null)
@@ -293,7 +330,7 @@ describe("PATCH /subscriptions — Update subscription settings", () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
     const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
       auth: true,
-      body: { feedId: "feed_abc123", view: 6 },
+      body: { feedId: "feed_abc123", view: 8 },
     })
     expect(status).toBe(400)
     expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
@@ -416,7 +453,6 @@ describe("POST /subscriptions/parse-opml — Parse OPML file (raw ArrayBuffer) a
       code: 0,
       data: expect.objectContaining({
         subscriptions: expect.any(Array),
-        remaining: expect.any(Number),
       }),
     })
     expect(body.data.subscriptions[0].url).toBe("https://a.com/feed.xml")
@@ -444,6 +480,127 @@ describe("POST /subscriptions/parse-opml — Parse OPML file (raw ArrayBuffer) a
 // POST /subscriptions/import
 // ─────────────────────────────────────────────────────────────────────────────
 describe("POST /subscriptions/import — Import subscriptions from OPML (FormData with file + selected items)", () => {
+  beforeEach(() => {
+    // The shared boss mock in tests/setup.ts doesn't stub `insert` (only used by the
+    // feed-refresh-all worker, which never runs directly in tests) -- provide a fresh mock here.
+    ;(boss as any).insert = vi.fn().mockResolvedValue(null)
+  })
+
+  it("happy path — imports new feeds, schedules refresh via batched boss.insert", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const opml = buildOpml([
+      { url: "https://a.com/feed.xml", title: "Feed A", category: "Tech" },
+      { url: "https://b.com/feed.xml", title: "Feed B" },
+    ])
+    const tx = makeTxMock([
+      [], // 1. insert feeds
+      [
+        { id: "feed_a", url: "https://a.com/feed.xml" },
+        { id: "feed_b", url: "https://b.com/feed.xml" },
+      ], // 2. select feed ids by url
+      [], // 3. select existing subscriptions (none)
+      [], // 4. insert subscriptions
+    ])
+    vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx))
+
+    const formData = new FormData()
+    formData.append("file", new Blob([opml], { type: "text/xml" }), "subscriptions.opml")
+    const res = await makeRequest("POST", "/subscriptions/import", { auth: true, body: formData })
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: {
+        successfulItems: ["https://a.com/feed.xml", "https://b.com/feed.xml"],
+        conflictItems: [],
+        parsedErrorItems: [],
+      },
+    })
+    expect(boss.insert).toHaveBeenCalledWith("feed-refresh", [
+      { data: { feedId: "feed_a" }, singletonKey: "feed_a" },
+      { data: { feedId: "feed_b" }, singletonKey: "feed_b" },
+    ])
+  })
+
+  it("conflict — already-subscribed feed is reported and not re-enqueued", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const opml = buildOpml([{ url: "https://a.com/feed.xml", title: "Feed A" }])
+    const tx = makeTxMock([
+      [], // 1. insert feeds
+      [{ id: "feed_a", url: "https://a.com/feed.xml" }], // 2. select feed ids by url
+      [{ feedId: "feed_a" }], // 3. already subscribed
+      // no step 4: newSubs is empty, so no insert chunk is issued
+    ])
+    vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx))
+
+    const formData = new FormData()
+    formData.append("file", new Blob([opml], { type: "text/xml" }), "subscriptions.opml")
+    const res = await makeRequest("POST", "/subscriptions/import", { auth: true, body: formData })
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: {
+        successfulItems: [],
+        conflictItems: ["https://a.com/feed.xml"],
+        parsedErrorItems: [],
+      },
+    })
+    expect(boss.insert).not.toHaveBeenCalled()
+  })
+
+  it("guard — feed id resolution returning empty is reported as parsedErrorItems, not an inArray crash", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const opml = buildOpml([{ url: "https://a.com/feed.xml", title: "Feed A" }])
+    const tx = makeTxMock([
+      [], // 1. insert feeds
+      [], // 2. select feed ids by url returns nothing (unexpected, defensive path)
+    ])
+    vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx))
+
+    const formData = new FormData()
+    formData.append("file", new Blob([opml], { type: "text/xml" }), "subscriptions.opml")
+    const res = await makeRequest("POST", "/subscriptions/import", { auth: true, body: formData })
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: {
+        successfulItems: [],
+        conflictItems: [],
+        parsedErrorItems: ["https://a.com/feed.xml"],
+      },
+    })
+    expect(boss.insert).not.toHaveBeenCalled()
+  })
+
+  it("transaction failure — rolls back and reports all requested URLs as parsedErrorItems", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const opml = buildOpml([{ url: "https://a.com/feed.xml", title: "Feed A" }])
+    vi.mocked(db.transaction).mockImplementationOnce(async () => {
+      throw new Error("connection lost")
+    })
+
+    const formData = new FormData()
+    formData.append("file", new Blob([opml], { type: "text/xml" }), "subscriptions.opml")
+    const res = await makeRequest("POST", "/subscriptions/import", { auth: true, body: formData })
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: {
+        successfulItems: [],
+        conflictItems: [],
+        parsedErrorItems: ["https://a.com/feed.xml"],
+      },
+    })
+    expect(boss.insert).not.toHaveBeenCalled()
+  })
+
   it("happy path — import selected OPML items", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
     const formData = new FormData()

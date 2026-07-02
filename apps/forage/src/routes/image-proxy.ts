@@ -1,19 +1,8 @@
 import { Hono } from "hono"
 
+import { safeFetch, SafeFetchError } from "../lib/safe-fetch"
+
 const app = new Hono()
-
-const BLOCKED_HOST_PATTERNS = [
-  /^localhost$/i,
-  /^127\./,
-  /^10\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^0\./,
-  /^\[::1\]$/,
-]
-
-const isBlockedHost = (hostname: string): boolean =>
-  BLOCKED_HOST_PATTERNS.some((p) => p.test(hostname))
 
 // ponytail: per-domain semaphore, upgrade to p-limit if this grows
 const MAX_CONCURRENT_PER_DOMAIN = 10
@@ -58,14 +47,6 @@ app.get("/", async (c) => {
     return c.json({ error: "invalid url" }, 400)
   }
 
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return c.json({ error: "only http/https allowed" }, 400)
-  }
-
-  if (isBlockedHost(parsed.hostname)) {
-    return c.json({ error: "blocked host" }, 403)
-  }
-
   const headers: Record<string, string> = {
     "User-Agent":
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
@@ -83,10 +64,9 @@ app.get("/", async (c) => {
   await acquireSlot(domain)
 
   try {
-    const upstream = await fetch(url, {
+    const { response: upstream, bytes } = await safeFetch(url, {
       headers,
-      redirect: "follow",
-      signal: AbortSignal.timeout(60_000),
+      timeoutMs: 60_000,
     })
 
     if (!upstream.ok) {
@@ -100,28 +80,20 @@ app.get("/", async (c) => {
 
     c.header("Content-Type", contentType)
     c.header("Cache-Control", "public, max-age=86400, immutable")
+    c.header("Content-Length", String(bytes.byteLength))
 
-    const contentLength = upstream.headers.get("content-length")
-    if (contentLength) c.header("Content-Length", contentLength)
-
-    if (!upstream.body) {
-      releaseSlot(domain)
-      return c.body(null, 204)
-    }
-
-    const passthrough = upstream.body.pipeThrough(
-      new TransformStream({
-        flush() {
-          releaseSlot(domain)
-        },
-      }),
-    )
-
-    return c.body(passthrough, 200)
+    return c.body(bytes.buffer as ArrayBuffer, 200)
   } catch (err) {
-    releaseSlot(domain)
+    if (
+      err instanceof SafeFetchError &&
+      (err.code === "BLOCKED_IP" || err.code === "BLOCKED_PROTOCOL")
+    ) {
+      return c.json({ error: "blocked host" }, 403)
+    }
     const message = err instanceof Error ? err.message : "fetch failed"
     return c.json({ error: message }, 502)
+  } finally {
+    releaseSlot(domain)
   }
 })
 

@@ -15,6 +15,7 @@ import {
   usersTable,
 } from "../db"
 import { decodeCursor, encodeCursor } from "../lib/cursor"
+import { safeFetch } from "../lib/safe-fetch"
 import type { AuthVariables } from "../middleware"
 import { requireAuth } from "../middleware"
 
@@ -421,27 +422,13 @@ app.get("/readability", requireAuth, async (c) => {
     return c.json({ code: 422, message: "Entry has no URL for readability extraction" }, 422)
   }
 
-  // Validate URL scheme and block private networks (SSRF prevention)
-  let parsedUrl: URL
-  try {
-    parsedUrl = new URL(entry.url)
-  } catch {
-    return c.json({ code: 422, message: "Entry has an invalid URL" }, 422)
-  }
-  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-    return c.json({ code: 422, message: "Entry URL scheme not supported" }, 422)
-  }
-  const BLOCKED_HOSTS =
-    /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|::1)/
-  if (BLOCKED_HOSTS.test(parsedUrl.hostname)) {
-    return c.json({ code: 403, message: "Entry URL points to a private network" }, 403)
-  }
-
-  // 3. Fetch and extract with @follow-app/readability
+  // 3. Fetch page HTML via safeFetch (SSRF-safe: validates every redirect hop),
+  // then parse with readabilityFromHtml to avoid the package's own bare fetch().
   let readableContent: string | null = null
   try {
-    const { readability } = await import("@follow-app/readability")
-    const parsed = await readability(entry.url)
+    const { text } = await safeFetch(entry.url, { timeoutMs: 15000 })
+    const { readabilityFromHtml } = await import("@follow-app/readability")
+    const parsed = readabilityFromHtml(text(), entry.url)
     readableContent = parsed?.content ?? null
   } catch (err) {
     console.error("Readability failed for", entry.url, err)

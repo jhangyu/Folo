@@ -3,8 +3,9 @@ import { Hono } from "hono"
 import { z } from "zod"
 
 import { db, entriesTable, feedsTable } from "../db"
-import { boss } from "../lib/boss"
+import { scheduleFeedRefresh } from "../lib/feed-crawler"
 import { parseRSSXML } from "../lib/rss-parser"
+import { safeFetch, SafeFetchError } from "../lib/safe-fetch"
 import type { AuthVariables } from "../middleware"
 import { requireAuth } from "../middleware"
 
@@ -48,15 +49,14 @@ app.get("/", async (c) => {
 
     // Feed Discovery: fetch RSS URL, parse XML, return metadata + entries
     try {
-      const rssResponse = await fetch(result.data.url, {
-        headers: { "User-Agent": "Folo/1.0 RSS Reader" },
-        signal: AbortSignal.timeout(15000),
+      const { response: rssResponse, text } = await safeFetch(result.data.url, {
+        timeoutMs: 15000,
       })
       if (!rssResponse.ok) {
         return c.json({ code: 404, message: "Failed to fetch feed" }, 404)
       }
 
-      const xml = await rssResponse.text()
+      const xml = text()
       const parsed = parseRSSXML(xml)
 
       return c.json({
@@ -91,12 +91,11 @@ app.get("/", async (c) => {
   // If feed metadata is empty (stub record from subscription), run discovery to populate
   if (!feed.title && result.data.url) {
     try {
-      const rssResponse = await fetch(result.data.url, {
-        headers: { "User-Agent": "Folo/1.0 RSS Reader" },
-        signal: AbortSignal.timeout(15000),
+      const { response: rssResponse, text } = await safeFetch(result.data.url, {
+        timeoutMs: 15000,
       })
       if (rssResponse.ok) {
-        const xml = await rssResponse.text()
+        const xml = text()
         const parsed = parseRSSXML(xml)
 
         // Update DB with discovered metadata
@@ -230,7 +229,6 @@ app.get("/refresh", async (c) => {
   }
 
   const { id, priority } = result.data
-  const userId = c.get("session")!.user.id
 
   // Verify feed exists
   const feedRows = await db
@@ -243,8 +241,9 @@ app.get("/refresh", async (c) => {
     return c.json({ code: 404, message: "Feed not found" }, 404)
   }
 
-  // Enqueue refresh job
-  const jobId = await boss.send("feed-refresh", { feedId: id, priority, requestedBy: userId })
+  // Enqueue refresh job via scheduleFeedRefresh so the manual path shares the
+  // same singletonKey dedup as the cron-driven path.
+  const jobId = await scheduleFeedRefresh(id, priority !== undefined ? { priority } : undefined)
 
   return c.json({ code: 0, data: { jobId, status: "queued" } })
 })
@@ -340,27 +339,18 @@ app.post("/claim/challenge", async (c) => {
     return c.json({ code: 409, message: "Feed already claimed by another user" }, 409)
   }
 
-  // Validate feed URL before fetching (SSRF prevention)
-  let feedUrl: URL
-  try {
-    feedUrl = new URL(feed.url)
-  } catch {
-    return c.json({ code: 400, message: "Invalid feed URL" }, 400)
-  }
-  if (!["http:", "https:"].includes(feedUrl.protocol)) {
-    return c.json({ code: 400, message: "Invalid feed URL scheme" }, 400)
-  }
-  const BLOCKED_HOSTS =
-    /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)/
-  if (BLOCKED_HOSTS.test(feedUrl.hostname)) {
-    return c.json({ code: 403, message: "Feed URL points to a private network" }, 403)
-  }
-
+  // Validate feed URL and fetch with SSRF protection
   let content: string
   try {
-    const response = await fetch(feed.url, { signal: AbortSignal.timeout(10_000) })
-    content = await response.text()
-  } catch {
+    const { text } = await safeFetch(feed.url, { timeoutMs: 10_000 })
+    content = text()
+  } catch (err: unknown) {
+    if (
+      err instanceof SafeFetchError &&
+      (err.code === "BLOCKED_IP" || err.code === "BLOCKED_PROTOCOL")
+    ) {
+      return c.json({ code: 403, message: "Feed URL points to a private network" }, 403)
+    }
     return c.json({ code: 500, message: "Failed to fetch feed content" }, 500)
   }
 

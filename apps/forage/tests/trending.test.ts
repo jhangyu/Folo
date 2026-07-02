@@ -119,9 +119,9 @@ describe("GET /trending/feeds", () => {
     expect(body).toMatchObject({ error: "Invalid query parameters" })
   })
 
-  it("validation error — view out of range (>5) returns 400", async () => {
+  it("validation error — view out of range (>7) returns 400", async () => {
     const { status, body } = await makeJsonRequest("GET", "/trending/feeds", {
-      query: { view: "6" },
+      query: { view: "8" },
     })
     expect(status).toBe(400)
     expect(body).toMatchObject({ error: "Invalid query parameters" })

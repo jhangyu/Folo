@@ -1,42 +1,22 @@
 import { Hono } from "hono"
 
+import { safeFetch } from "../lib/safe-fetch"
+
 const app = new Hono()
 
 // Basic domain validation — must look like a real hostname (no spaces, at least one dot or is a valid TLD)
-// eslint-disable-next-line regexp/no-unused-capturing-group, no-useless-escape
 const VALID_DOMAIN_RE =
-  /^[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)*$/i
-
-// Block private/loopback addresses to prevent SSRF
-const BLOCKED_HOST_PATTERNS = [
-  /^localhost$/i,
-  /^127\./,
-  /^10\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^0\./,
-  /^\[::1\]$/,
-]
-
-const isBlockedHost = (hostname: string): boolean =>
-  BLOCKED_HOST_PATTERNS.some((p) => p.test(hostname))
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i
 
 const FETCH_TIMEOUT_MS = 10_000
 
-async function fetchIcon(url: string): Promise<Response | null> {
+async function fetchIcon(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
   try {
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    })
+    const { response: res, bytes } = await safeFetch(url, { timeoutMs: FETCH_TIMEOUT_MS })
     if (!res.ok) return null
     const contentType = res.headers.get("content-type") ?? ""
     if (!contentType.startsWith("image/")) return null
-    return res
+    return { bytes, contentType }
   } catch {
     return null
   }
@@ -63,37 +43,25 @@ app.get("/", async (c) => {
     return c.json({ error: "invalid domain" }, 400)
   }
 
-  if (isBlockedHost(trimmed)) {
-    return c.json({ error: "blocked host" }, 403)
-  }
-
   // Primary: Google favicon service
   const googleUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(trimmed)}&sz=64`
-  let upstream = await fetchIcon(googleUrl)
+  let result = await fetchIcon(googleUrl)
 
   // Fallback: direct favicon.ico on the domain
-  if (!upstream) {
+  if (!result) {
     const directUrl = `https://${trimmed}/favicon.ico`
-    upstream = await fetchIcon(directUrl)
+    result = await fetchIcon(directUrl)
   }
 
-  if (!upstream) {
+  if (!result) {
     return c.json({ error: "could not fetch icon" }, 502)
   }
 
-  const contentType = upstream.headers.get("content-type") ?? "image/x-icon"
-
-  c.header("Content-Type", contentType)
+  c.header("Content-Type", result.contentType)
   c.header("Cache-Control", "public, max-age=604800")
+  c.header("Content-Length", String(result.bytes.byteLength))
 
-  const contentLength = upstream.headers.get("content-length")
-  if (contentLength) c.header("Content-Length", contentLength)
-
-  if (!upstream.body) {
-    return c.body(null, 204)
-  }
-
-  return c.body(upstream.body, 200)
+  return c.body(result.bytes.buffer as ArrayBuffer, 200)
 })
 
 export { app as siteIconRoute }
