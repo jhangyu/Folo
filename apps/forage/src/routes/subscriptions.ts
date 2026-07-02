@@ -65,7 +65,6 @@ function escapeXmlAttr(str: string): string {
 }
 
 const OPML_PARSER = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" })
-const MAX_OPML_ITEMS = 1000
 
 // Apply auth to all routes
 app.use("/*", requireAuth)
@@ -434,11 +433,9 @@ app.post("/parse-opml", async (c) => {
     return c.json({ code: 0, data: { subscriptions: [], remaining: 0 } })
   }
 
-  const all = flattenOpmlOutlines(outlines)
-  const remaining = Math.max(0, all.length - MAX_OPML_ITEMS)
-  const subscriptions = all.slice(0, MAX_OPML_ITEMS)
+  const subscriptions = flattenOpmlOutlines(outlines)
 
-  return c.json({ code: 0, data: { subscriptions, remaining } })
+  return c.json({ code: 0, data: { subscriptions } })
 })
 
 // POST /subscriptions/import — import from FormData (file: Blob + items: JSON string of URLs)
