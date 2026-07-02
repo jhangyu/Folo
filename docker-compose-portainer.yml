@@ -1,0 +1,128 @@
+# =============================================================================
+# Folo Server — Portainer deploy (prebuilt images from Docker Hub)
+# Usage: docker compose -f docker-compose-portainer.yml up -d
+# Requires: .env file / Portainer stack env vars (see apps/forage/.env.example)
+# =============================================================================
+
+services:
+  log-collector:
+    image: docker:28-cli
+    container_name: folo-log-collector
+    restart: unless-stopped
+    depends_on:
+      - folo
+      - forage
+      - postgres
+      - redis
+    command:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /logs
+        touch /logs/folo.log /logs/forage.log /logs/postgres.log /logs/redis.log
+        docker logs -f --timestamps --tail 0 folo >>/logs/folo.log 2>&1 &
+        docker logs -f --timestamps --tail 0 forage >>/logs/forage.log 2>&1 &
+        docker logs -f --timestamps --tail 0 folo-postgres >>/logs/postgres.log 2>&1 &
+        docker logs -f --timestamps --tail 0 folo-redis >>/logs/redis.log 2>&1 &
+        wait
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${FOLO_DATA_DIR}/logs:/logs
+    networks:
+      - folo-net
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: folo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-folo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-folo}
+    volumes:
+      - ${FOLO_DATA_DIR}/postgresql:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-folo} -d ${POSTGRES_DB:-folo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - folo-net
+
+  redis:
+    image: redis:8-alpine
+    container_name: folo-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set} --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - ${FOLO_DATA_DIR}/redis:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - folo-net
+
+  forage:
+    image: jhangyu/forage:latest
+    container_name: forage
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-folo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-folo}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      PORT: 3022
+      BETTER_AUTH_URL: ${PUBLIC_API_URL:?PUBLIC_API_URL is required}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      CORS_ORIGIN: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
+      AUTH_TRUSTED_ORIGINS: "${PUBLIC_API_URL:?PUBLIC_API_URL is required},${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}"
+    volumes:
+      - ${FOLO_DATA_DIR}/uploads:/app/uploads
+    ports:
+      - "${SERVER_PORT:-3022}:3022"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3022/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - folo-net
+
+  folo:
+    image: jhangyu/folo:latest
+    container_name: folo
+    restart: unless-stopped
+    depends_on:
+      forage:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      VITE_SELF_HOSTED: "true"
+      VITE_API_URL: http://forage:3022
+      VITE_EXTERNAL_API_URL: ${PUBLIC_API_URL:?PUBLIC_API_URL is required}
+      VITE_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
+    ports:
+      - "${WEB_PORT:-2234}:2234"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2234/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - folo-net
+
+networks:
+  folo-net:
+    driver: bridge

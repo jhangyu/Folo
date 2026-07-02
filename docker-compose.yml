@@ -43,6 +43,7 @@ services:
       - folo-net
 
   forage:
+    image: jhangyu/forage:latest
     build:
       context: .
       dockerfile: docker/forage.Dockerfile
@@ -76,6 +77,7 @@ services:
       - folo-net
 
   folo:
+    image: jhangyu/folo:latest
     build:
       context: .
       dockerfile: docker/ssr.Dockerfile

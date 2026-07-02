@@ -5,6 +5,20 @@
  */
 import { env } from "../env"
 
+/**
+ * Default trusted origins derived from required/available env vars, used only when
+ * AUTH_TRUSTED_ORIGINS is not explicitly set. Combines the configured CORS origins,
+ * the server's own local URL (PORT), and BETTER_AUTH_URL (which may differ behind a
+ * reverse proxy). No literal ports/domains are hardcoded here.
+ */
+const defaultTrustedOrigins = Array.from(
+  new Set([
+    ...env.CORS_ORIGIN.split(",").map((o) => o.trim()),
+    `http://localhost:${env.PORT}`,
+    env.BETTER_AUTH_URL,
+  ]),
+)
+
 export const authConfig = {
   /** Session cookie name used by better-auth */
   cookieName: "better-auth.session_token",
@@ -12,7 +26,7 @@ export const authConfig = {
   /** Trusted origins for CORS / CSRF during auth flows */
   trustedOrigins: process.env["AUTH_TRUSTED_ORIGINS"]
     ? process.env["AUTH_TRUSTED_ORIGINS"].split(",").map((o) => o.trim())
-    : ["http://localhost:3000", "http://localhost:2234", "https://app.folo.is"],
+    : defaultTrustedOrigins,
 
   /** Google OAuth */
   google: {
