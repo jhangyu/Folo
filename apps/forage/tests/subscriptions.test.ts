@@ -9,9 +9,11 @@ import { makeJsonRequest, makeRequest, TEST_SESSION } from "./helpers"
 const TEST_COOKIE = "better-auth.session_token=test-session-token"
 
 // Builds a standalone tx mock (independent from the shared txChain in tests/setup.ts) so each
-// `.execute()` call inside `db.transaction(async (tx) => ...)` can return a distinct, ordered
-// result -- needed to simulate the multi-step batched OPML import (insert feeds -> select ids ->
-// select existing subs -> insert subscriptions).
+// `.execute()`/`.returning()` call inside `db.transaction(async (tx) => ...)` can return a
+// distinct, ordered result -- needed to simulate the multi-step batched OPML import (insert
+// feeds -> select ids -> select existing subs -> insert subscriptions (returning) -> increment
+// subscriptionCount). Both terminal methods share the same ordered queue since each represents
+// "the next step's result" regardless of which one the route code happens to call.
 function makeTxMock(executeResults: unknown[][]) {
   let call = 0
   const chain: Record<string, any> = {}
@@ -28,7 +30,9 @@ function makeTxMock(executeResults: unknown[][]) {
     "delete",
   ]
   for (const m of chainMethods) chain[m] = vi.fn().mockReturnValue(chain)
-  chain.execute = vi.fn().mockImplementation(() => Promise.resolve(executeResults[call++] ?? []))
+  const nextResult = () => Promise.resolve(executeResults[call++] ?? [])
+  chain.execute = vi.fn().mockImplementation(nextResult)
+  chain.returning = vi.fn().mockImplementation(nextResult)
   return chain
 }
 
@@ -175,9 +179,7 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
       errorAt: null,
       ownerUserId: null,
     }
-    vi.mocked(db.execute)
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([mockFeed] as any)
+    vi.mocked(db.execute).mockResolvedValueOnce([mockFeed] as any)
     const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
       auth: true,
       body: { feedId: "feed_abc123", view: 0, isPrivate: false },
@@ -188,6 +190,72 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
     expect(body.feed.type).toBe("feed")
     expect(body.list).toBeNull()
     expect(body.unread).toEqual({ feed_abc123: 0 })
+  })
+
+  it("subscribes to a new feed — increments feeds.subscriptionCount via COALESCE", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockFeed = {
+      id: "feed_abc123",
+      url: "https://example.com/feed.xml",
+      title: "Test Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    // returning() reports a genuinely new subscription row (not an onConflictDoNothing no-op).
+    // The subscriptionCount increment issues its own `.execute()` before the feed-select
+    // `.execute()`, so both must be queued in call order.
+    vi.mocked((db as any).returning).mockResolvedValueOnce([{ id: "sub_1" }])
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any) // subscriptionCount increment update
+      .mockResolvedValueOnce([mockFeed] as any) // select feed for response
+    vi.mocked((db as any).set).mockClear()
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    expect(db.update).toHaveBeenCalled()
+    const setCall = vi
+      .mocked((db as any).set)
+      .mock.calls.map((args: any[]) => args[0])
+      .find((v: any) => v && "subscriptionCount" in v)
+    expect(setCall).toBeDefined()
+  })
+
+  it("re-subscribing to an already-subscribed feed (conflict no-op) does not increment subscriptionCount", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockFeed = {
+      id: "feed_abc123",
+      url: "https://example.com/feed.xml",
+      title: "Test Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    // onConflictDoNothing hit -- returning() reports no rows inserted, so no subsequent
+    // subscriptionCount `.execute()` call is issued; only the feed-select `.execute()` remains.
+    vi.mocked((db as any).returning).mockResolvedValueOnce([])
+    vi.mocked(db.execute).mockResolvedValueOnce([mockFeed] as any)
+    vi.mocked((db as any).set).mockClear()
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+    const setCall = vi
+      .mocked((db as any).set)
+      .mock.calls.map((args: any[]) => args[0])
+      .find((v: any) => v && "subscriptionCount" in v)
+    expect(setCall).toBeUndefined()
   })
 
   it("happy path — subscribe by URL with category", async () => {
@@ -204,10 +272,9 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
       ownerUserId: null,
     }
     vi.mocked(db.execute)
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([mockFeed] as any)
+      .mockResolvedValueOnce([] as any) // existing feed lookup: none
+      .mockResolvedValueOnce([] as any) // insert feed
+      .mockResolvedValueOnce([mockFeed] as any) // select feed for response
     const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
       auth: true,
       body: {
@@ -250,7 +317,6 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
     vi.mocked(db.execute)
       .mockResolvedValueOnce([] as any) // existing feed lookup: none
       .mockResolvedValueOnce([] as any) // insert feed
-      .mockResolvedValueOnce([] as any) // insert subscription
       .mockResolvedValueOnce([mockFeed] as any) // select feed for response
 
     const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
@@ -307,9 +373,7 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
       errorAt: null,
       ownerUserId: null,
     }
-    vi.mocked(db.execute)
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([mockFeed] as any)
+    vi.mocked(db.execute).mockResolvedValueOnce([mockFeed] as any)
     const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
       auth: true,
       body: { feedId: "feed_abc123", view: 0, isPrivate: false, refreshIntervalMinutes: 60 },
@@ -341,9 +405,7 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
       errorAt: null,
       ownerUserId: null,
     }
-    vi.mocked(db.execute)
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([mockFeed] as any)
+    vi.mocked(db.execute).mockResolvedValueOnce([mockFeed] as any)
     const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
       auth: true,
       body: { feedId: "feed_abc123", view: 0, isPrivate: false },
@@ -536,6 +598,42 @@ describe("DELETE /subscriptions — Unsubscribe from feed(s) or list", () => {
     expect(body).toMatchObject({ code: 0, data: null })
   })
 
+  it("unsubscribing from a feed decrements feeds.subscriptionCount (floored at 0)", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    // returning() reports which subscriptions were actually deleted
+    vi.mocked((db as any).returning).mockResolvedValueOnce([{ feedId: "feed_abc123" }])
+    vi.mocked((db as any).set).mockClear()
+    const { status, body } = await makeJsonRequest("DELETE", "/subscriptions", {
+      auth: true,
+      body: { feedIdList: ["feed_abc123"] },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+    expect(db.update).toHaveBeenCalled()
+    const setCall = vi
+      .mocked((db as any).set)
+      .mock.calls.map((args: any[]) => args[0])
+      .find((v: any) => v && "subscriptionCount" in v)
+    expect(setCall).toBeDefined()
+  })
+
+  it("unsubscribing when no rows were actually deleted does not touch subscriptionCount", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    vi.mocked((db as any).returning).mockResolvedValueOnce([])
+    vi.mocked((db as any).set).mockClear()
+    const { status, body } = await makeJsonRequest("DELETE", "/subscriptions", {
+      auth: true,
+      body: { feedIdList: ["feed_not_subscribed"] },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ code: 0, data: null })
+    const setCall = vi
+      .mocked((db as any).set)
+      .mock.calls.map((args: any[]) => args[0])
+      .find((v: any) => v && "subscriptionCount" in v)
+    expect(setCall).toBeUndefined()
+  })
+
   it("auth failure — no session token", async () => {
     const { status } = await makeJsonRequest("DELETE", "/subscriptions", {
       body: { feedIdList: ["feed_abc123"] },
@@ -674,7 +772,8 @@ describe("POST /subscriptions/import — Import subscriptions from OPML (FormDat
         { id: "feed_b", url: "https://b.com/feed.xml" },
       ], // 2. select feed ids by url
       [], // 3. select existing subscriptions (none)
-      [], // 4. insert subscriptions
+      [{ feedId: "feed_a" }, { feedId: "feed_b" }], // 4. insert subscriptions (returning)
+      [], // 5. subscriptionCount increment update
     ])
     vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx))
 
@@ -696,6 +795,11 @@ describe("POST /subscriptions/import — Import subscriptions from OPML (FormDat
       { data: { feedId: "feed_a" }, singletonKey: "feed_a" },
       { data: { feedId: "feed_b" }, singletonKey: "feed_b" },
     ])
+    // Analytics: subscriptionCount incremented for both feeds that gained a subscriber
+    const setCall = tx.set.mock.calls
+      .map((args: any[]) => args[0])
+      .find((v: any) => v && "subscriptionCount" in v)
+    expect(setCall).toBeDefined()
   })
 
   it("conflict — already-subscribed feed is reported and not re-enqueued", async () => {

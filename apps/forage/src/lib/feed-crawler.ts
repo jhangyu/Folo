@@ -286,6 +286,19 @@ export async function registerFeedCrawler(): Promise<void> {
                 .where(eq(feedsTable.id, feedId))
             }
 
+            // Analytics: rolling approximation of publish cadence, driven only by genuinely
+            // new entries inserted this crawl. Clamp the elapsed window to >= 1 week so a
+            // feed's first crawl (or a crawl right after a long gap) doesn't spike the rate.
+            if (newEntries.length > 0) {
+              const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000
+              const msSinceLastCheck = feed.checkedAt
+                ? Date.now() - feed.checkedAt.getTime()
+                : ONE_WEEK_MS
+              const weeksSinceLastCheck = Math.max(msSinceLastCheck, ONE_WEEK_MS) / ONE_WEEK_MS
+              const updatesPerWeek = Math.round(newEntries.length / weeksSinceLastCheck)
+              await db.update(feedsTable).set({ updatesPerWeek }).where(eq(feedsTable.id, feedId))
+            }
+
             await setNextCheckAt(feedId, {
               medianMinutes: medianMinutes ?? feed.medianPublishIntervalMinutes,
               ttl: parsed.ttl || feed.ttl,

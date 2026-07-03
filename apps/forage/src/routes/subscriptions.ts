@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { XMLParser } from "fast-xml-parser"
 import { Hono } from "hono"
 import { z } from "zod"
@@ -275,7 +275,26 @@ app.post("/", async (c) => {
     updatedAt: new Date(),
   }
 
-  await db.insert(subscriptionsTable).values(newSub).onConflictDoNothing().execute()
+  // returning() (not execute()) lets us tell a genuinely new subscription apart from a
+  // no-op conflict (already subscribed) -- subscriptionCount must only move on real changes.
+  const insertedSubs = await db
+    .insert(subscriptionsTable)
+    .values(newSub)
+    .onConflictDoNothing()
+    .returning({ id: subscriptionsTable.id })
+
+  // Analytics: subscriptionCount is feed-level, so only bump it for feed subscriptions that
+  // actually landed a new row (onConflictDoNothing no-ops don't represent a new subscriber).
+  if (insertedSubs.length > 0 && type === "feed" && targetFeedId) {
+    await db
+      .update(feedsTable)
+      .set({
+        subscriptionCount: sql`COALESCE(${feedsTable.subscriptionCount}, 0) + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(feedsTable.id, targetFeedId))
+      .execute()
+  }
 
   if (targetFeedId) {
     scheduleFeedRefresh(targetFeedId).catch((e) => console.error("scheduleFeedRefresh failed:", e))
@@ -400,10 +419,29 @@ app.delete("/", async (c) => {
     conditions.push(eq(subscriptionsTable.listId, listId))
   }
 
-  await db
+  // returning() tells us exactly which feed subscriptions were actually deleted (the
+  // requested feedIdList/listId may include rows the user was never subscribed to),
+  // so subscriptionCount only decrements for real unsubscribes.
+  const deletedSubs = await db
     .delete(subscriptionsTable)
     .where(and(...conditions))
-    .execute()
+    .returning({ feedId: subscriptionsTable.feedId })
+
+  const deletedFeedIds = [
+    ...new Set(deletedSubs.map((s) => s.feedId).filter((id): id is string => !!id)),
+  ]
+
+  if (deletedFeedIds.length > 0) {
+    // GREATEST(..., 0) floors the decrement at 0 -- must never go negative.
+    await db
+      .update(feedsTable)
+      .set({
+        subscriptionCount: sql`GREATEST(COALESCE(${feedsTable.subscriptionCount}, 0) - 1, 0)`,
+        updatedAt: new Date(),
+      })
+      .where(inArray(feedsTable.id, deletedFeedIds))
+      .execute()
+  }
 
   return c.json({ code: 0, data: null })
 })
@@ -621,9 +659,51 @@ app.post("/import", async (c) => {
           localSuccessful.push(sub.url)
         }
 
+        // returning() (not execute()) tells us exactly which rows actually landed --
+        // onConflictDoNothing can still no-op a row here under a racing concurrent import.
+        const actuallyInsertedFeedIds: string[] = []
         for (const batch of chunkArray(newSubs, IMPORT_CHUNK_SIZE)) {
           if (batch.length === 0) continue
-          await tx.insert(subscriptionsTable).values(batch).onConflictDoNothing().execute()
+          const inserted = await tx
+            .insert(subscriptionsTable)
+            .values(batch)
+            .onConflictDoNothing()
+            .returning({ feedId: subscriptionsTable.feedId })
+          for (const row of inserted) if (row.feedId) actuallyInsertedFeedIds.push(row.feedId)
+        }
+
+        // Analytics: bump subscriptionCount for every feed that gained a genuinely new
+        // subscriber via this import. Count per feedId (defensive) even though feedIdByUrl
+        // is 1:1 (feeds.url is unique), so duplicates shouldn't occur in practice.
+        if (actuallyInsertedFeedIds.length > 0) {
+          const incrementByFeedId = new Map<string, number>()
+          for (const feedId of actuallyInsertedFeedIds) {
+            incrementByFeedId.set(feedId, (incrementByFeedId.get(feedId) ?? 0) + 1)
+          }
+          const incrementByOne = [...incrementByFeedId.entries()]
+            .filter(([, count]) => count === 1)
+            .map(([feedId]) => feedId)
+          if (incrementByOne.length > 0) {
+            await tx
+              .update(feedsTable)
+              .set({
+                subscriptionCount: sql`COALESCE(${feedsTable.subscriptionCount}, 0) + 1`,
+                updatedAt: new Date(),
+              })
+              .where(inArray(feedsTable.id, incrementByOne))
+              .execute()
+          }
+          for (const [feedId, count] of incrementByFeedId) {
+            if (count === 1) continue
+            await tx
+              .update(feedsTable)
+              .set({
+                subscriptionCount: sql`COALESCE(${feedsTable.subscriptionCount}, 0) + ${count}`,
+                updatedAt: new Date(),
+              })
+              .where(eq(feedsTable.id, feedId))
+              .execute()
+          }
         }
       }
 

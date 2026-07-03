@@ -305,6 +305,199 @@ describe("registerFeedCrawler", () => {
       expect(mockAddJitter).toHaveBeenCalled()
     })
 
+    it("computes updatesPerWeek from new entries, clamping the window to >= 1 week", async () => {
+      // feed's last check was 2 weeks ago -> 4 new entries / 2 weeks = 2 updatesPerWeek
+      const twoWeeksAgo = new Date(Date.now() - 2 * 7 * 24 * 60 * 60 * 1000)
+
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([makeFeed({ ttl: 30, checkedAt: twoWeeksAgo })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          // Pre-filter: no existing guids — all 4 are new
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([]),
+            }),
+          } as any
+        }
+        if (selectCallCount === 3) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue(makeEntryTimestamps(5, 60 * 60 * 1000)),
+                }),
+              }),
+            }),
+          } as any
+        }
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      mockSafeFetch.mockResolvedValue({
+        response: new Response("<rss></rss>", {
+          status: 200,
+          headers: { "content-type": "application/xml" },
+        }),
+        text: () => "<rss></rss>",
+        bytes: new TextEncoder().encode("<rss></rss>"),
+      })
+
+      const now = Date.now()
+      mockParseRSSXML.mockReturnValue({
+        entries: Array.from({ length: 4 }, (_, i) => ({
+          title: `Entry ${i}`,
+          url: `https://example.com/${i}`,
+          content: "content",
+          description: "desc",
+          guid: `guid-${i}`,
+          author: "author",
+          media: [],
+          attachments: [],
+          categories: [],
+          language: null,
+          authorUrl: null,
+          publishedAt: new Date(now - i * 1000).toISOString(),
+        })),
+        language: "en",
+        ttl: 30,
+      } as any)
+
+      const txChain: Record<string, any> = {}
+      for (const m of [
+        "insert",
+        "update",
+        "values",
+        "set",
+        "from",
+        "where",
+        "onConflictDoNothing",
+      ]) {
+        txChain[m] = vi.fn().mockReturnValue(txChain)
+      }
+      txChain.where = vi.fn().mockResolvedValue()
+      ;(mockDb as any).transaction.mockImplementation(async (fn: (tx: any) => any) => fn(txChain))
+
+      const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue() })
+      mockDb.update.mockReturnValue({ set: setSpy } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      const updatesPerWeekCall = setSpy.mock.calls
+        .map((args: any[]) => args[0])
+        .find((v: any) => v && "updatesPerWeek" in v)
+      expect(updatesPerWeekCall).toEqual({ updatesPerWeek: 2 })
+    })
+
+    it("floors the updatesPerWeek window at 1 week on a feed's first crawl (checkedAt null)", async () => {
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([makeFeed({ ttl: 30, checkedAt: null })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([]),
+            }),
+          } as any
+        }
+        if (selectCallCount === 3) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue(makeEntryTimestamps(5, 60 * 60 * 1000)),
+                }),
+              }),
+            }),
+          } as any
+        }
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      mockSafeFetch.mockResolvedValue({
+        response: new Response("<rss></rss>", {
+          status: 200,
+          headers: { "content-type": "application/xml" },
+        }),
+        text: () => "<rss></rss>",
+        bytes: new TextEncoder().encode("<rss></rss>"),
+      })
+
+      const now = Date.now()
+      mockParseRSSXML.mockReturnValue({
+        entries: [
+          {
+            title: "Entry 1",
+            url: "https://example.com/1",
+            content: "content",
+            description: "desc",
+            guid: "guid-1",
+            author: "author",
+            media: [],
+            attachments: [],
+            categories: [],
+            language: null,
+            authorUrl: null,
+            publishedAt: new Date(now - 1000).toISOString(),
+          },
+        ],
+        language: "en",
+        ttl: 30,
+      } as any)
+
+      const txChain: Record<string, any> = {}
+      for (const m of [
+        "insert",
+        "update",
+        "values",
+        "set",
+        "from",
+        "where",
+        "onConflictDoNothing",
+      ]) {
+        txChain[m] = vi.fn().mockReturnValue(txChain)
+      }
+      txChain.where = vi.fn().mockResolvedValue()
+      ;(mockDb as any).transaction.mockImplementation(async (fn: (tx: any) => any) => fn(txChain))
+
+      const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue() })
+      mockDb.update.mockReturnValue({ set: setSpy } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // Window clamped to 1 week -> 1 new entry / 1 week = 1 updatesPerWeek (not a division spike)
+      const updatesPerWeekCall = setSpy.mock.calls
+        .map((args: any[]) => args[0])
+        .find((v: any) => v && "updatesPerWeek" in v)
+      expect(updatesPerWeekCall).toEqual({ updatesPerWeek: 1 })
+    })
+
     it("skips insert when all guids already exist and content unchanged", async () => {
       let selectCallCount = 0
       mockDb.select.mockImplementation(() => {
@@ -430,16 +623,14 @@ describe("registerFeedCrawler", () => {
           // Pre-filter: guid exists but content differs
           return {
             from: vi.fn().mockReturnValue({
-              where: vi
-                .fn()
-                .mockResolvedValue([
-                  {
-                    guid: "guid-1",
-                    title: "Old Title",
-                    content: "old content",
-                    description: "desc",
-                  },
-                ]),
+              where: vi.fn().mockResolvedValue([
+                {
+                  guid: "guid-1",
+                  title: "Old Title",
+                  content: "old content",
+                  description: "desc",
+                },
+              ]),
             }),
           } as any
         }
