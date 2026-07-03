@@ -1,4 +1,4 @@
-import { and, desc, eq, min, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, min, sql } from "drizzle-orm"
 import type { Job } from "pg-boss"
 
 import { db, entriesTable, feedsTable, subscriptionsTable } from "../db"
@@ -172,49 +172,93 @@ export async function registerFeedCrawler(): Promise<void> {
           const parsed = parseRSSXML(xml)
 
           // (f) Entry count cap
-          const entriesToInsert = parsed.entries.slice(0, 500)
+          const parsedEntries = parsed.entries.slice(0, 500)
 
-          if (entriesToInsert.length > 0) {
-            const latestDate = entriesToInsert.reduce<Date>((max, e) => {
+          if (parsedEntries.length > 0) {
+            // ── Pre-filter: SELECT existing guids to avoid bulk re-insert ──
+            const parsedGuids = parsedEntries.map((e) => e.guid)
+            const existingRows = await db
+              .select({
+                guid: entriesTable.guid,
+                title: entriesTable.title,
+                content: entriesTable.content,
+                description: entriesTable.description,
+              })
+              .from(entriesTable)
+              .where(and(eq(entriesTable.feedId, feedId), inArray(entriesTable.guid, parsedGuids)))
+
+            const existingByGuid = new Map(existingRows.map((r) => [r.guid, r]))
+
+            // Split into new entries (insert) and existing entries (check for updates)
+            const newEntries = parsedEntries.filter((e) => !existingByGuid.has(e.guid))
+            const changedEntries: typeof parsedEntries = []
+            for (const entry of parsedEntries) {
+              const existing = existingByGuid.get(entry.guid)
+              if (!existing) continue
+              // Compare content fields in-memory — no schema column needed
+              if (
+                (entry.title ?? null) !== (existing.title ?? null) ||
+                (entry.content ?? null) !== (existing.content ?? null) ||
+                (entry.description ?? null) !== (existing.description ?? null)
+              ) {
+                changedEntries.push(entry)
+              }
+            }
+
+            const latestDate = parsedEntries.reduce<Date>((max, e) => {
               const d = e.publishedAt ? new Date(e.publishedAt) : new Date()
               return new Date(Math.max(d.getTime(), max.getTime()))
             }, new Date(0))
 
-            // Insert entries and update feed metadata atomically so a mid-flight
-            // throw can't leave entries inserted but etag/checkedAt lost.
+            // Insert new entries + update changed entries + update feed metadata atomically
             await db.transaction(async (tx) => {
-              await tx
-                .insert(entriesTable)
-                .values(
-                  entriesToInsert.map((entry) => ({
-                    id: generateSnowflakeId(),
-                    feedId,
+              if (newEntries.length > 0) {
+                await tx
+                  .insert(entriesTable)
+                  .values(
+                    newEntries.map((entry) => ({
+                      id: generateSnowflakeId(),
+                      feedId,
+                      title: entry.title,
+                      url: entry.url,
+                      content: entry.content,
+                      description: entry.description,
+                      guid: entry.guid,
+                      author: entry.author,
+                      media: entry.media as {
+                        url: string
+                        type: "photo" | "video"
+                        width?: number
+                        height?: number
+                      }[],
+                      attachments: entry.attachments.map((a) => ({
+                        url: a.url,
+                        mime_type: a.mime_type,
+                        size_in_bytes: a.size_in_bytes || undefined,
+                      })),
+                      categories: entry.categories.length > 0 ? entry.categories : null,
+                      extra: null,
+                      language: entry.language || parsed.language || null,
+                      authorUrl: entry.authorUrl || null,
+                      insertedAt: new Date(),
+                      publishedAt: entry.publishedAt ? new Date(entry.publishedAt) : new Date(),
+                    })),
+                  )
+                  .onConflictDoNothing({ target: [entriesTable.feedId, entriesTable.guid] })
+              }
+
+              // Update entries whose content has changed (propagate post-publish edits)
+              for (const entry of changedEntries) {
+                await tx
+                  .update(entriesTable)
+                  .set({
                     title: entry.title,
-                    url: entry.url,
                     content: entry.content,
                     description: entry.description,
-                    guid: entry.guid,
-                    author: entry.author,
-                    media: entry.media as {
-                      url: string
-                      type: "photo" | "video"
-                      width?: number
-                      height?: number
-                    }[],
-                    attachments: entry.attachments.map((a) => ({
-                      url: a.url,
-                      mime_type: a.mime_type,
-                      size_in_bytes: a.size_in_bytes || undefined,
-                    })),
-                    categories: entry.categories.length > 0 ? entry.categories : null,
-                    extra: null,
-                    language: entry.language || parsed.language || null,
-                    authorUrl: entry.authorUrl || null,
-                    insertedAt: new Date(),
-                    publishedAt: entry.publishedAt ? new Date(entry.publishedAt) : new Date(),
-                  })),
-                )
-                .onConflictDoNothing({ target: [entriesTable.feedId, entriesTable.guid] })
+                    updatedAt: new Date(),
+                  })
+                  .where(and(eq(entriesTable.feedId, feedId), eq(entriesTable.guid, entry.guid)))
+              }
 
               await tx
                 .update(feedsTable)
@@ -232,7 +276,8 @@ export async function registerFeedCrawler(): Promise<void> {
                 .where(eq(feedsTable.id, feedId))
             })
 
-            // Success with new entries: recompute median from the latest data
+            // Success with entries: recompute median from the latest data
+            // (new inserts or content updates both indicate active feed)
             const medianMinutes = await computeMedianPublishInterval(feedId)
             if (medianMinutes != null) {
               await db

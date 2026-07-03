@@ -12,6 +12,7 @@ export interface SubscriptionForm {
   title: Nullable<string>
   feedId: Nullable<string>
   listId: string | undefined
+  refreshIntervalMinutes?: Nullable<number>
 }
 
 export type SubscriptionModel = Omit<SubscriptionSchema, "id">

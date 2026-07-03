@@ -267,44 +267,43 @@ describe("POST /entries — isCollection=false (regression: normal timeline unch
   it("normal view-based timeline still works when isCollection is false", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
 
-    // Normal path: subscriptions query first, then entries query
-    vi.mocked((db as any).execute)
-      .mockResolvedValueOnce([{ feedId: "feed_1" }]) // subscriptions lookup
-      .mockResolvedValueOnce([
-        {
-          entryId: "normal_e1",
-          entryFeedId: "feed_1",
-          entryTitle: "Normal Entry",
-          entryUrl: null,
-          entryDescription: null,
-          entryGuid: null,
-          entryAuthor: null,
-          entryAuthorUrl: null,
-          entryAuthorAvatar: null,
-          entryLanguage: null,
-          entryMedia: null,
-          entryCategories: null,
-          entryAttachments: null,
-          entryExtra: null,
-          entrySummary: null,
-          entrySources: null,
-          entryInsertedAt: new Date("2026-06-01T00:00:00.000Z"),
-          entryPublishedAt: new Date("2026-06-01T00:00:00.000Z"),
-          feedId: "feed_1",
-          feedUrl: "https://example.com/feed.xml",
-          feedTitle: "Test Feed",
-          feedDescription: null,
-          feedSiteUrl: null,
-          feedImage: null,
-          feedErrorMessage: null,
-          feedErrorAt: null,
-          feedOwnerUserId: null,
-          subView: 0,
-          subCategory: null,
-          subTitle: null,
-          readEntryId: null,
-        },
-      ])
+    // Normal path: view-only filtering resolves via a single INNER JOIN
+    // subscriptions query (no separate subscriptions round-trip).
+    vi.mocked((db as any).execute).mockResolvedValueOnce([
+      {
+        entryId: "normal_e1",
+        entryFeedId: "feed_1",
+        entryTitle: "Normal Entry",
+        entryUrl: null,
+        entryDescription: null,
+        entryGuid: null,
+        entryAuthor: null,
+        entryAuthorUrl: null,
+        entryAuthorAvatar: null,
+        entryLanguage: null,
+        entryMedia: null,
+        entryCategories: null,
+        entryAttachments: null,
+        entryExtra: null,
+        entrySummary: null,
+        entrySources: null,
+        entryInsertedAt: new Date("2026-06-01T00:00:00.000Z"),
+        entryPublishedAt: new Date("2026-06-01T00:00:00.000Z"),
+        feedId: "feed_1",
+        feedUrl: "https://example.com/feed.xml",
+        feedTitle: "Test Feed",
+        feedDescription: null,
+        feedSiteUrl: null,
+        feedImage: null,
+        feedErrorMessage: null,
+        feedErrorAt: null,
+        feedOwnerUserId: null,
+        subView: 0,
+        subCategory: null,
+        subTitle: null,
+        readEntryId: null,
+      },
+    ])
 
     const { status, body } = await makeJsonRequest("POST", "/entries", {
       auth: true,
@@ -325,9 +324,9 @@ describe("POST /entries — isCollection=false (regression: normal timeline unch
   it("isCollection omitted: normal timeline returns entries for subscribed feeds", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
 
-    vi.mocked((db as any).execute)
-      .mockResolvedValueOnce([{ feedId: "feed_1" }]) // subscriptions lookup
-      .mockResolvedValueOnce([]) // no entries yet
+    // INNER JOIN naturally returns no rows when there are no matching
+    // subscriptions/entries — single execute() call.
+    vi.mocked((db as any).execute).mockResolvedValueOnce([]) // no entries yet
 
     const { status, body } = await makeJsonRequest("POST", "/entries", {
       auth: true,

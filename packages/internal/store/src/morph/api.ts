@@ -104,6 +104,11 @@ class APIMorph {
         hideFromTimeline: item.hideFromTimeline,
         title: item.title,
         createdAt: item.createdAt,
+        // Self-hosted: refreshIntervalMinutes isn't in the published @follow-app/client-sdk
+        // types yet, but the server (this repo's forage) already returns it. Cast at the
+        // call site rather than waiting on an SDK release.
+        refreshIntervalMinutes:
+          (item as { refreshIntervalMinutes?: number | null }).refreshIntervalMinutes ?? null,
       } as SubscriptionModel
 
       if ("feeds" in item) {

@@ -29,6 +29,13 @@
       "when": 1783036130533,
       "tag": "0003_reflective_ma_gnuci",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1783206130533,
+      "tag": "0004_entries_categories_gin",
+      "breakpoints": true
     }
   ]
 }

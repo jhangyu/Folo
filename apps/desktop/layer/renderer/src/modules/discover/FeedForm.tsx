@@ -12,6 +12,7 @@ import { Input } from "@follow/components/ui/input/index.js"
 import { LoadingCircle } from "@follow/components/ui/loading/index.jsx"
 import { RootPortal } from "@follow/components/ui/portal/index.js"
 import { ScrollArea } from "@follow/components/ui/scroll-area/index.js"
+import { ResponsiveSelect } from "@follow/components/ui/select/responsive.js"
 import { Switch } from "@follow/components/ui/switch/index.jsx"
 import {
   Tooltip,
@@ -49,12 +50,33 @@ import { feed as feedQuery, useFeedQuery } from "~/queries/feed"
 import { ViewSelectorRadioGroup } from "../shared/ViewSelectorRadioGroup"
 import { FeedSummary } from "./FeedSummary"
 
+// Self-hosted: allowed adaptive-crawl refresh intervals (minutes). Mirrors apps/forage's
+// ALLOWED_INTERVALS; hardcoded here since the renderer must not import the forage app.
+const ALLOWED_REFRESH_INTERVALS = [15, 30, 60, 120, 360, 720, 1440] as const
+const REFRESH_INTERVAL_OPTIONS = [
+  { value: "auto", label: "Auto (recommended)" },
+  { value: "15", label: "15 minutes" },
+  { value: "30", label: "30 minutes" },
+  { value: "60", label: "1 hour" },
+  { value: "120", label: "2 hours" },
+  { value: "360", label: "6 hours" },
+  { value: "720", label: "12 hours" },
+  { value: "1440", label: "Daily" },
+]
+
 const formSchema = z.object({
   view: z.string(),
   category: z.string().nullable().optional(),
   isPrivate: z.boolean().optional(),
   hideFromTimeline: z.boolean().optional(),
   title: z.string().optional(),
+  refreshIntervalMinutes: z
+    .number()
+    .refine((v) =>
+      ALLOWED_REFRESH_INTERVALS.includes(v as (typeof ALLOWED_REFRESH_INTERVALS)[number]),
+    )
+    .nullable()
+    .optional(),
 })
 export type FeedFormDataValuesType = z.infer<typeof formSchema>
 
@@ -228,6 +250,7 @@ const FeedInnerForm = ({
     isPrivate?: boolean
     title?: string | null
     hideFromTimeline?: boolean | null
+    refreshIntervalMinutes?: number | null
   }
   feed: FeedModel
   entries?: ParsedEntry[]
@@ -261,6 +284,7 @@ const FeedInnerForm = ({
       typeof subscription.hideFromTimeline === "boolean" &&
         form.setValue("hideFromTimeline", subscription.hideFromTimeline)
       subscription?.title && form.setValue("title", subscription.title)
+      form.setValue("refreshIntervalMinutes", subscription.refreshIntervalMinutes ?? null)
     }
   }, [form, subscription])
 
@@ -284,6 +308,7 @@ const FeedInnerForm = ({
         isPrivate: values.isPrivate || false,
         hideFromTimeline: values.hideFromTimeline,
         title: values.title,
+        refreshIntervalMinutes: values.refreshIntervalMinutes ?? null,
         feedId: feed.id,
         userId,
         type: "feed",
@@ -458,6 +483,28 @@ const FeedInnerForm = ({
                     />
                   </FormControl>
                 </div>
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="refreshIntervalMinutes"
+            render={({ field }) => (
+              <FormItem>
+                <div>
+                  <FormLabel>Refresh interval</FormLabel>
+                  <FormDescription>
+                    How often Folo checks this feed for new entries.
+                  </FormDescription>
+                </div>
+                <FormControl>
+                  <ResponsiveSelect
+                    value={field.value == null ? "auto" : String(field.value)}
+                    onValueChange={(v) => field.onChange(v === "auto" ? null : Number(v))}
+                    items={REFRESH_INTERVAL_OPTIONS}
+                  />
+                </FormControl>
+                <FormMessage />
               </FormItem>
             )}
           />

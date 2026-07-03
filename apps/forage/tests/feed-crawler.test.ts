@@ -192,7 +192,7 @@ describe("registerFeedCrawler", () => {
   })
 
   describe("per-feed worker — success with new entries", () => {
-    it("computes median from recent entries and sets nextCheckAt", async () => {
+    it("pre-filters guids, inserts only new entries, and computes median", async () => {
       // 5 entries, 60 minutes apart
       const entryTimestamps = makeEntryTimestamps(5, 60 * 60 * 1000)
 
@@ -210,6 +210,14 @@ describe("registerFeedCrawler", () => {
           } as any
         }
         if (selectCallCount === 2) {
+          // Pre-filter: existing guids SELECT — return empty (all entries are new)
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([]),
+            }),
+          } as any
+        }
+        if (selectCallCount === 3) {
           // Median computation: recent entries query
           return {
             from: vi.fn().mockReturnValue({
@@ -287,10 +295,237 @@ describe("registerFeedCrawler", () => {
 
       await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
 
+      // Transaction should have been called (insert new entries + feed update)
+      expect((mockDb as any).transaction).toHaveBeenCalled()
+      // insert was called inside the tx (new entry)
+      expect(txChain.insert).toHaveBeenCalled()
       // Verify computeEffectiveInterval was called (for nextCheckAt scheduling)
       expect(mockComputeEffective).toHaveBeenCalled()
       // Verify addJitter was called (for nextCheckAt)
       expect(mockAddJitter).toHaveBeenCalled()
+    })
+
+    it("skips insert when all guids already exist and content unchanged", async () => {
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          // Feed lookup
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([makeFeed({ ttl: 30 })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          // Pre-filter: all guids already exist with same content
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi
+                .fn()
+                .mockResolvedValue([
+                  { guid: "guid-1", title: "Entry 1", content: "content", description: "desc" },
+                ]),
+            }),
+          } as any
+        }
+        if (selectCallCount === 3) {
+          // Median computation
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue(makeEntryTimestamps(5, 60 * 60 * 1000)),
+                }),
+              }),
+            }),
+          } as any
+        }
+        // userMinInterval query
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      mockSafeFetch.mockResolvedValue({
+        response: new Response("<rss></rss>", {
+          status: 200,
+          headers: { "content-type": "application/xml" },
+        }),
+        text: () => "<rss></rss>",
+        bytes: new TextEncoder().encode("<rss></rss>"),
+      })
+
+      const now = Date.now()
+      mockParseRSSXML.mockReturnValue({
+        entries: [
+          {
+            title: "Entry 1",
+            url: "https://example.com/1",
+            content: "content",
+            description: "desc",
+            guid: "guid-1",
+            author: "author",
+            media: [],
+            attachments: [],
+            categories: [],
+            language: null,
+            authorUrl: null,
+            publishedAt: new Date(now - 1000).toISOString(),
+          },
+        ],
+        language: "en",
+        ttl: 30,
+      } as any)
+
+      // Mock transaction — track what gets called inside
+      const txChain: Record<string, any> = {}
+      for (const m of [
+        "insert",
+        "update",
+        "values",
+        "set",
+        "from",
+        "where",
+        "onConflictDoNothing",
+      ]) {
+        txChain[m] = vi.fn().mockReturnValue(txChain)
+      }
+      txChain.where = vi.fn().mockResolvedValue()
+      ;(mockDb as any).transaction.mockImplementation(async (fn: (tx: any) => any) => fn(txChain))
+
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // Transaction still runs (for feed metadata update), but no insert
+      expect((mockDb as any).transaction).toHaveBeenCalled()
+      // insert should NOT have been called — all entries already exist with same content
+      expect(txChain.insert).not.toHaveBeenCalled()
+    })
+
+    it("updates entries whose content has changed (propagates post-publish edits)", async () => {
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          // Feed lookup
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([makeFeed({ ttl: 30 })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          // Pre-filter: guid exists but content differs
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi
+                .fn()
+                .mockResolvedValue([
+                  {
+                    guid: "guid-1",
+                    title: "Old Title",
+                    content: "old content",
+                    description: "desc",
+                  },
+                ]),
+            }),
+          } as any
+        }
+        if (selectCallCount === 3) {
+          // Median computation
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue(makeEntryTimestamps(5, 60 * 60 * 1000)),
+                }),
+              }),
+            }),
+          } as any
+        }
+        // userMinInterval query
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      mockSafeFetch.mockResolvedValue({
+        response: new Response("<rss></rss>", {
+          status: 200,
+          headers: { "content-type": "application/xml" },
+        }),
+        text: () => "<rss></rss>",
+        bytes: new TextEncoder().encode("<rss></rss>"),
+      })
+
+      const now = Date.now()
+      mockParseRSSXML.mockReturnValue({
+        entries: [
+          {
+            title: "Updated Title",
+            url: "https://example.com/1",
+            content: "new content",
+            description: "desc",
+            guid: "guid-1",
+            author: "author",
+            media: [],
+            attachments: [],
+            categories: [],
+            language: null,
+            authorUrl: null,
+            publishedAt: new Date(now - 1000).toISOString(),
+          },
+        ],
+        language: "en",
+        ttl: 30,
+      } as any)
+
+      // Track tx.update calls for content update vs feed update
+      const txUpdateSetWhere = vi.fn().mockResolvedValue()
+      const txUpdateSet = vi.fn().mockReturnValue({ where: txUpdateSetWhere })
+      const txUpdate = vi.fn().mockReturnValue({ set: txUpdateSet })
+
+      const txChain: Record<string, any> = {}
+      for (const m of ["insert", "values", "set", "from", "where", "onConflictDoNothing"]) {
+        txChain[m] = vi.fn().mockReturnValue(txChain)
+      }
+      txChain.update = txUpdate
+      ;(mockDb as any).transaction.mockImplementation(async (fn: (tx: any) => any) => fn(txChain))
+
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // tx.update should be called: once for the changed entry, once for feed metadata
+      expect(txUpdate).toHaveBeenCalledTimes(2)
+      // First call is the entry content update (title/content/description/updatedAt)
+      const entryUpdateFields = txUpdateSet.mock.calls[0][0]
+      expect(entryUpdateFields).toMatchObject({
+        title: "Updated Title",
+        content: "new content",
+        description: "desc",
+      })
+      expect(entryUpdateFields).toHaveProperty("updatedAt")
+      // No insert should have been called (existing entry, not new)
+      expect(txChain.insert).not.toHaveBeenCalled()
     })
   })
 

@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `refresh_interval_minutes` integer;

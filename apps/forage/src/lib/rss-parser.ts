@@ -1,5 +1,7 @@
 import { XMLParser } from "fast-xml-parser"
 
+const XML_PARSER = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" })
+
 export interface ParsedEntry {
   title: string
   url: string
@@ -165,14 +167,17 @@ function parseRSSEntry(item: Record<string, unknown>): ParsedEntry {
 
   const contentImages = extractImages(content)
   const media: ParsedEntry["media"] = []
+  const seenMediaUrls = new Set<string>()
 
   // Prepend attachment URL as first media item (matches production behavior)
   if (attachments.length > 0) {
     media.push({ url: attachments[0]!.url, type: "photo" })
+    seenMediaUrls.add(attachments[0]!.url)
   }
   // Add all content images, deduplicating against attachment
   for (const img of contentImages) {
-    if (!media.some((m) => m.url === img.url)) {
+    if (!seenMediaUrls.has(img.url)) {
+      seenMediaUrls.add(img.url)
       media.push(img)
     }
   }
@@ -275,11 +280,14 @@ function parseAtomEntry(entry: Record<string, unknown>): ParsedEntry {
 
   const contentImages = extractImages(content)
   const media: ParsedEntry["media"] = []
+  const seenMediaUrls = new Set<string>()
   if (attachments.length > 0) {
     media.push({ url: attachments[0]!.url, type: "photo" })
+    seenMediaUrls.add(attachments[0]!.url)
   }
   for (const img of contentImages) {
-    if (!media.some((m) => m.url === img.url)) {
+    if (!seenMediaUrls.has(img.url)) {
+      seenMediaUrls.add(img.url)
       media.push(img)
     }
   }
@@ -305,8 +313,7 @@ function parseAtomEntry(entry: Record<string, unknown>): ParsedEntry {
 }
 
 export function parseRSSXML(xml: string): ParsedFeed {
-  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" })
-  const doc = parser.parse(xml) as Record<string, unknown>
+  const doc = XML_PARSER.parse(xml) as Record<string, unknown>
 
   if (doc["rss"]) {
     const rss = doc["rss"] as Record<string, unknown>

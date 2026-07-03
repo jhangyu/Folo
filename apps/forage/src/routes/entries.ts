@@ -21,6 +21,22 @@ import { requireAuth } from "../middleware"
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
+// Parse a timeline pagination cursor. Supports the new composite
+// (publishedAt + id) format produced by `encodeCursor` (base64url JSON),
+// while remaining backward compatible with legacy clients that still send
+// a bare ISO `publishedAt` string as the cursor value.
+function parseTimelineCursor(raw: string): { publishedAt: Date; id: string | null } | null {
+  const composite = decodeCursor(raw)
+  if (composite && !Number.isNaN(composite.publishedAt.getTime())) {
+    return { publishedAt: composite.publishedAt, id: composite.id }
+  }
+  const legacyDate = new Date(raw)
+  if (!Number.isNaN(legacyDate.getTime())) {
+    return { publishedAt: legacyDate, id: null }
+  }
+  return null
+}
+
 // GET /entries — get single entry by ID
 app.get("/", requireAuth, async (c) => {
   const querySchema = z.object({ id: z.string() })
@@ -90,8 +106,16 @@ app.post("/", requireAuth, async (c) => {
     aiSort,
   } = parsed.data
 
-  // 1. Resolve target feed IDs
+  // 1. Resolve target feed IDs / view-based filtering strategy.
+  //
+  // When filtering by `view` alone (no explicit feedId/feedIdList), avoid the
+  // extra round-trip that used to resolve subscriptions -> feedId[] and then
+  // pass that (potentially huge, for power users with thousands of
+  // subscriptions) array as an IN-list. Instead, INNER JOIN subscriptionsTable
+  // directly in the main query below (see `viewJoinMode`), letting the
+  // planner pick the optimal strategy.
   let targetFeedIds: string[] | null = null
+  let viewJoinMode = false
 
   if (!isCollection) {
     if (feedId) {
@@ -99,20 +123,7 @@ app.post("/", requireAuth, async (c) => {
     } else if (feedIdList && feedIdList.length > 0) {
       targetFeedIds = feedIdList
     } else if (view !== undefined && view >= 0) {
-      const subConds: SQL[] = [
-        eq(subscriptionsTable.userId, userId),
-        eq(subscriptionsTable.type, "feed" as const),
-        eq(subscriptionsTable.view, view),
-      ]
-      if (excludePrivate) subConds.push(eq(subscriptionsTable.isPrivate, false))
-
-      const subRows = await db
-        .select({ feedId: subscriptionsTable.feedId })
-        .from(subscriptionsTable)
-        .where(and(...subConds))
-        .execute()
-
-      targetFeedIds = subRows.map((r) => r.feedId).filter((id): id is string => id !== null)
+      viewJoinMode = true
     }
 
     if (targetFeedIds !== null && targetFeedIds.length === 0) {
@@ -142,13 +153,39 @@ app.post("/", requireAuth, async (c) => {
       conditions.push(inArray(entriesTable.feedId, targetFeedIds))
     }
 
+    if (viewJoinMode) {
+      // Filtering happens via INNER JOIN subscriptionsTable (see step 4);
+      // these conditions constrain that join instead of an IN-list.
+      conditions.push(
+        eq(subscriptionsTable.type, "feed" as const),
+        eq(subscriptionsTable.view, view!),
+        ...(excludePrivate ? [eq(subscriptionsTable.isPrivate, false)] : []),
+      )
+    }
+
+    // Composite (publishedAt, id) cursor — prevents silently skipping
+    // entries that share the exact same publishedAt timestamp, which a
+    // publishedAt-only cursor would drop. Falls back to a single-column
+    // comparison for legacy clients sending a bare ISO publishedAt string.
     if (publishedAfter) {
-      // publishedAfter = cursor value (ISO string); in DESC order, we want entries with publishedAt < cursor
-      // This is a "next page" cursor — fetch entries older than the last seen entry
-      conditions.push(lt(entriesTable.publishedAt, new Date(publishedAfter)))
+      const parsedCursor = parseTimelineCursor(publishedAfter)
+      if (parsedCursor) {
+        conditions.push(
+          parsedCursor.id !== null
+            ? sql`(${entriesTable.publishedAt}, ${entriesTable.id}) < (${parsedCursor.publishedAt.toISOString()}::timestamptz, ${parsedCursor.id})`
+            : lt(entriesTable.publishedAt, parsedCursor.publishedAt),
+        )
+      }
     }
     if (publishedBefore) {
-      conditions.push(gt(entriesTable.publishedAt, new Date(publishedBefore)))
+      const parsedCursor = parseTimelineCursor(publishedBefore)
+      if (parsedCursor) {
+        conditions.push(
+          parsedCursor.id !== null
+            ? sql`(${entriesTable.publishedAt}, ${entriesTable.id}) > (${parsedCursor.publishedAt.toISOString()}::timestamptz, ${parsedCursor.id})`
+            : gt(entriesTable.publishedAt, parsedCursor.publishedAt),
+        )
+      }
     }
   }
 
@@ -211,6 +248,16 @@ app.post("/", requireAuth, async (c) => {
 
   let rows: Record<string, unknown>[]
 
+  // In view-join mode, subscriptionsTable is joined with INNER JOIN — this is
+  // the query described in the perf review: SELECT e.* FROM entries e INNER
+  // JOIN subscriptions s ON s.feed_id = e.feed_id AND s.user_id = $1 WHERE
+  // s.view = $2 ..., letting the planner choose the optimal strategy instead
+  // of resolving feedIds client-side and passing a giant IN-list.
+  const joinSubscriptions = (qb: any) =>
+    viewJoinMode
+      ? qb.innerJoin(subscriptionsTable, subJoinCond)
+      : qb.leftJoin(subscriptionsTable, subJoinCond)
+
   if (isCollection) {
     // Collection mode: INNER JOIN collectionsTable, order by collection createdAt DESC
     const orderByCol = desc(collectionsTable.createdAt)
@@ -254,36 +301,30 @@ app.post("/", requireAuth, async (c) => {
         .execute()) as any[]
     }
   } else if (read === false) {
-    rows = (await db
-      .select(selectCols)
-      .from(entriesTable)
-      .leftJoin(feedsTable, feedJoinCond)
-      .leftJoin(subscriptionsTable, subJoinCond)
+    rows = (await joinSubscriptions(
+      db.select(selectCols).from(entriesTable).leftJoin(feedsTable, feedJoinCond),
+    )
       .leftJoin(readStatusTable, readJoinCond)
       .where(and(...conditions, isNull(readStatusTable.entryId)))
-      .orderBy(desc(entriesTable.publishedAt))
+      .orderBy(desc(entriesTable.publishedAt), desc(entriesTable.id))
       .limit(fetchLimit)
       .execute()) as any[]
   } else if (read === true) {
-    rows = (await db
-      .select(selectCols)
-      .from(entriesTable)
-      .leftJoin(feedsTable, feedJoinCond)
-      .leftJoin(subscriptionsTable, subJoinCond)
+    rows = (await joinSubscriptions(
+      db.select(selectCols).from(entriesTable).leftJoin(feedsTable, feedJoinCond),
+    )
       .innerJoin(readStatusTable, readJoinCond)
       .where(and(...conditions))
-      .orderBy(desc(entriesTable.publishedAt))
+      .orderBy(desc(entriesTable.publishedAt), desc(entriesTable.id))
       .limit(fetchLimit)
       .execute()) as any[]
   } else {
-    rows = (await db
-      .select(selectCols)
-      .from(entriesTable)
-      .leftJoin(feedsTable, feedJoinCond)
-      .leftJoin(subscriptionsTable, subJoinCond)
+    rows = (await joinSubscriptions(
+      db.select(selectCols).from(entriesTable).leftJoin(feedsTable, feedJoinCond),
+    )
       .leftJoin(readStatusTable, readJoinCond)
       .where(and(...conditions))
-      .orderBy(desc(entriesTable.publishedAt))
+      .orderBy(desc(entriesTable.publishedAt), desc(entriesTable.id))
       .limit(fetchLimit)
       .execute()) as any[]
   }
@@ -304,7 +345,12 @@ app.post("/", requireAuth, async (c) => {
     hasMore && slicedRows.length > 0
       ? isCollection
         ? ((slicedRows.at(-1) as any).collectionCreatedAt?.toISOString() ?? null)
-        : ((slicedRows.at(-1) as any).entryPublishedAt?.toISOString() ?? null)
+        : (() => {
+            const last = slicedRows.at(-1) as any
+            return last?.entryPublishedAt
+              ? encodeCursor({ publishedAt: last.entryPublishedAt, id: last.entryId })
+              : null
+          })()
       : null
 
   // 7. Map to composite format
@@ -514,8 +560,12 @@ app.get("/check-new", requireAuth, async (c) => {
 
   const insertedAfterDate = new Date(insertedAfter) // Unix epoch milliseconds
 
-  // Resolve target feedIds
+  // Resolve target feedIds. When filtering by `view` alone (no explicit
+  // feedId/feedIdList), avoid resolving subscriptions -> feedId[] and passing
+  // that as a giant IN-list; instead INNER JOIN subscriptionsTable directly
+  // in the query below (see `viewJoinMode`).
   let targetFeedIds: string[] | null = null
+  let viewJoinMode = false
 
   if (feedId) {
     targetFeedIds = [feedId]
@@ -530,18 +580,7 @@ app.get("/check-new", requireAuth, async (c) => {
         .filter(Boolean)
     }
   } else if (view !== undefined) {
-    const subRows = await db
-      .select({ feedId: subscriptionsTable.feedId })
-      .from(subscriptionsTable)
-      .where(
-        and(
-          eq(subscriptionsTable.userId, userId),
-          eq(subscriptionsTable.type, "feed" as const),
-          eq(subscriptionsTable.view, view),
-        ),
-      )
-      .execute()
-    targetFeedIds = subRows.map((r) => r.feedId).filter((id): id is string => id !== null)
+    viewJoinMode = true
   }
 
   if (targetFeedIds !== null && targetFeedIds.length === 0) {
@@ -552,14 +591,29 @@ app.get("/check-new", requireAuth, async (c) => {
   if (targetFeedIds !== null) {
     conditions.push(inArray(entriesTable.feedId, targetFeedIds))
   }
+  if (viewJoinMode) {
+    conditions.push(
+      eq(subscriptionsTable.userId, userId),
+      eq(subscriptionsTable.type, "feed" as const),
+      eq(subscriptionsTable.view, view!),
+    )
+  }
 
-  const newRows = await db
+  let checkNewQuery: any = db
     .select({ id: entriesTable.id, insertedAt: entriesTable.insertedAt })
     .from(entriesTable)
+  if (viewJoinMode) {
+    checkNewQuery = checkNewQuery.innerJoin(
+      subscriptionsTable,
+      eq(subscriptionsTable.feedId, entriesTable.feedId),
+    )
+  }
+
+  const newRows = (await checkNewQuery
     .where(and(...conditions))
     .orderBy(desc(entriesTable.insertedAt))
     .limit(1)
-    .execute()
+    .execute()) as any[]
 
   if (newRows.length === 0) {
     return c.json({ code: 0, data: { has_new: false, lastest_at: null, entry_id: null } })
@@ -608,17 +662,14 @@ app.post("/tags/query", requireAuth, async (c) => {
   }
 
   const conditions: SQL[] = [
-    // Check if entries.categories array contains ANY of the specified tags
-    // Using EXISTS + jsonb_array_elements_text for correctness with null handling
-    sql`EXISTS (
-      SELECT 1 FROM jsonb_array_elements_text(
-        COALESCE(${entriesTable.categories}, '[]'::jsonb)
-      ) AS t(v)
-      WHERE t.v = ANY(ARRAY[${sql.join(
-        allTags.map((t) => sql`${t}`),
-        sql`, `,
-      )}]::text[])
-    )`,
+    // Check if entries.categories array contains ANY of the specified tags.
+    // `@>` (jsonb containment) is index-friendly with the GIN jsonb_path_ops
+    // index on entries.categories (entries_categories_gin), unlike the prior
+    // EXISTS + jsonb_array_elements_text predicate which forced a seq scan.
+    sql`(${sql.join(
+      allTags.map((t) => sql`${entriesTable.categories} @> ${JSON.stringify([t])}::jsonb`),
+      sql` OR `,
+    )})`,
   ]
 
   if (feedId) {

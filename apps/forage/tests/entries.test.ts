@@ -729,30 +729,43 @@ describe("DELETE /entries/inbox", () => {
 describe("POST /entries — DB mock integration", () => {
   it("returns timeline entries for view=0", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    vi.mocked((db as any).execute)
-      .mockResolvedValueOnce([{ feedId: "feed_1" }]) // subscriptions query
-      .mockResolvedValueOnce([
-        {
-          id: "e1",
-          feedId: "feed_1",
-          title: "T",
-          url: null,
-          description: null,
-          guid: null,
-          author: null,
-          authorUrl: null,
-          authorAvatar: null,
-          language: null,
-          media: null,
-          categories: null,
-          attachments: null,
-          extra: null,
-          summary: null,
-          sources: null,
-          publishedAt: new Date("2024-01-01"),
-          insertedAt: new Date("2024-01-01"),
-        },
-      ]) // entries query
+    // View-based filtering now uses a single INNER JOIN subscriptions query
+    // (no separate subscriptions round-trip / feedId IN-list resolution).
+    vi.mocked((db as any).execute).mockResolvedValueOnce([
+      {
+        entryId: "e1",
+        entryFeedId: "feed_1",
+        entryTitle: "T",
+        entryUrl: null,
+        entryDescription: null,
+        entryGuid: null,
+        entryAuthor: null,
+        entryAuthorUrl: null,
+        entryAuthorAvatar: null,
+        entryLanguage: null,
+        entryMedia: null,
+        entryCategories: null,
+        entryAttachments: null,
+        entryExtra: null,
+        entrySummary: null,
+        entrySources: null,
+        entryInsertedAt: new Date("2024-01-01"),
+        entryPublishedAt: new Date("2024-01-01"),
+        feedId: "feed_1",
+        feedUrl: null,
+        feedTitle: null,
+        feedDescription: null,
+        feedSiteUrl: null,
+        feedImage: null,
+        feedErrorMessage: null,
+        feedErrorAt: null,
+        feedOwnerUserId: null,
+        subView: 0,
+        subCategory: "Tech",
+        subTitle: "My Feed Title",
+        readEntryId: null,
+      },
+    ]) // single INNER JOIN entries+subscriptions query
     const { status, body } = await makeJsonRequest("POST", "/entries", {
       auth: true,
       body: { view: 0, limit: 10 },
@@ -767,18 +780,86 @@ describe("POST /entries — DB mock integration", () => {
     expect(item.feeds).toMatchObject({ type: "feed" })
     expect(typeof item.read).toBe("boolean")
     expect(item.from).toEqual(["feed"])
-    expect(item.subscriptions).toMatchObject({ category: null, title: null })
+    // subscriptions is only included when subCategory/subTitle are non-null
+    expect(item.subscriptions).toMatchObject({ category: "Tech", title: "My Feed Title" })
     expect(item.settings).toEqual({})
   })
 
   it("returns empty array when no subscriptions", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    vi.mocked((db as any).execute).mockResolvedValueOnce([]) // no subs
+    // INNER JOIN naturally returns no rows when the user has no matching
+    // subscriptions for the requested view — single execute() call.
+    vi.mocked((db as any).execute).mockResolvedValueOnce([])
     const { status, body } = await makeJsonRequest("POST", "/entries", {
       auth: true,
       body: { view: 0 },
     })
     expect(status).toBe(200)
+    expect(body.data).toEqual([])
+  })
+
+  it("composite cursor (publishedAt, id) pagination: nextCursor is a composite base64url token", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const makeRow = (id: string, publishedAt: Date) => ({
+      entryId: id,
+      entryFeedId: "feed_1",
+      entryTitle: "T",
+      entryUrl: null,
+      entryDescription: null,
+      entryGuid: null,
+      entryAuthor: null,
+      entryAuthorUrl: null,
+      entryAuthorAvatar: null,
+      entryLanguage: null,
+      entryMedia: null,
+      entryCategories: null,
+      entryAttachments: null,
+      entryExtra: null,
+      entrySummary: null,
+      entrySources: null,
+      entryInsertedAt: publishedAt,
+      entryPublishedAt: publishedAt,
+      feedId: "feed_1",
+      feedUrl: null,
+      feedTitle: null,
+      feedDescription: null,
+      feedSiteUrl: null,
+      feedImage: null,
+      feedErrorMessage: null,
+      feedErrorAt: null,
+      feedOwnerUserId: null,
+      subView: 0,
+      subCategory: null,
+      subTitle: null,
+      readEntryId: null,
+    })
+    // limit=1 + fetchLimit=2 rows returned -> hasMore=true -> nextCursor emitted
+    vi.mocked((db as any).execute).mockResolvedValueOnce([
+      makeRow("e2", new Date("2024-01-02")),
+      makeRow("e1", new Date("2024-01-01")),
+    ])
+    const { status, body } = await makeJsonRequest("POST", "/entries", {
+      auth: true,
+      body: { view: 0, limit: 1 },
+    })
+    expect(status).toBe(200)
+    expect(body.data).toHaveLength(1)
+    expect(typeof body.nextCursor).toBe("string")
+    // Decode: base64url JSON of { publishedAt, id }
+    const decoded = JSON.parse(Buffer.from(body.nextCursor, "base64url").toString("utf8"))
+    expect(decoded).toMatchObject({ id: "e2" })
+    expect(new Date(decoded.publishedAt).toISOString()).toBe(new Date("2024-01-02").toISOString())
+  })
+
+  it("legacy publishedAfter cursor (bare ISO string) is still accepted for backward compatibility", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    vi.mocked((db as any).execute).mockResolvedValueOnce([])
+    const { status, body } = await makeJsonRequest("POST", "/entries", {
+      auth: true,
+      body: { view: 0, limit: 10, publishedAfter: "2024-01-01T00:00:00.000Z" },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
     expect(body.data).toEqual([])
   })
 })
@@ -823,9 +904,9 @@ describe("GET /entries/readability — DB mock integration", () => {
 describe("GET /entries/check-new — DB mock integration", () => {
   it("returns has_new=false when no entries after timestamp", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    vi.mocked((db as any).execute)
-      .mockResolvedValueOnce([{ feedId: "feed_1" }]) // subs
-      .mockResolvedValueOnce([]) // no new entries
+    // view-only filtering now uses a single INNER JOIN subscriptions query
+    // (no separate subscriptions round-trip / feedId IN-list resolution).
+    vi.mocked((db as any).execute).mockResolvedValueOnce([]) // no new entries
     const ts = Date.now() - 60_000
     const { status, body } = await makeJsonRequest("GET", "/entries/check-new", {
       auth: true,
@@ -837,9 +918,7 @@ describe("GET /entries/check-new — DB mock integration", () => {
 
   it("returns has_new=true when entries found", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
-    vi.mocked((db as any).execute)
-      .mockResolvedValueOnce([{ feedId: "feed_1" }])
-      .mockResolvedValueOnce([{ id: "e1", insertedAt: new Date() }])
+    vi.mocked((db as any).execute).mockResolvedValueOnce([{ id: "e1", insertedAt: new Date() }])
     const ts = Date.now() - 60_000
     const { status, body } = await makeJsonRequest("GET", "/entries/check-new", {
       auth: true,
