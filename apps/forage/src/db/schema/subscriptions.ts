@@ -21,6 +21,7 @@ export const subscriptionsTable = pgTable(
     category: text("category"),
     isPrivate: boolean("is_private").notNull().default(false),
     hideFromTimeline: boolean("hide_from_timeline").default(false),
+    refreshIntervalMinutes: integer("refresh_interval_minutes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

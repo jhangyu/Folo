@@ -1,0 +1,493 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { db } from "../src/db"
+import { boss } from "../src/lib/boss"
+import { addJitter, computeEffectiveInterval } from "../src/lib/crawl-interval"
+import { registerFeedCrawler, scheduleFeedRefresh } from "../src/lib/feed-crawler"
+import { parseRSSXML } from "../src/lib/rss-parser"
+import { safeFetch } from "../src/lib/safe-fetch"
+
+// Mock crawl-interval module — deterministic jitter
+vi.mock("../src/lib/crawl-interval.ts", () => ({
+  MIN_INTERVAL: 15,
+  MAX_INTERVAL: 1440,
+  BOOTSTRAP_INTERVAL: 60,
+  computeEffectiveInterval: vi.fn().mockReturnValue(60),
+  addJitter: vi.fn().mockImplementation((v: number) => v), // identity — no randomness in tests
+}))
+
+// Mock rss-parser
+vi.mock("../src/lib/rss-parser.ts", () => ({
+  parseRSSXML: vi.fn().mockReturnValue({
+    entries: [],
+    language: null,
+    ttl: null,
+  }),
+}))
+
+// Mock id generator
+vi.mock("../src/lib/id.ts", () => ({
+  generateSnowflakeId: vi.fn().mockReturnValue("mock-snowflake-id"),
+}))
+
+const mockDb = vi.mocked(db)
+const mockBoss = vi.mocked(boss) as any
+const mockSafeFetch = vi.mocked(safeFetch)
+const mockParseRSSXML = vi.mocked(parseRSSXML)
+const mockComputeEffective = vi.mocked(computeEffectiveInterval)
+const mockAddJitter = vi.mocked(addJitter)
+
+// Helper: create a mock feed object
+function makeFeed(overrides: Record<string, any> = {}) {
+  return {
+    id: "feed_1",
+    url: "https://example.com/feed.xml",
+    title: "Test Feed",
+    etagHeader: null,
+    lastModifiedHeader: null,
+    ttl: null,
+    medianPublishIntervalMinutes: null,
+    errorCount: 0,
+    ...overrides,
+  }
+}
+
+// Helper: create entry timestamps for median computation
+function makeEntryTimestamps(count: number, intervalMs: number): { publishedAt: Date }[] {
+  const now = Date.now()
+  return Array.from({ length: count }, (_, i) => ({
+    publishedAt: new Date(now - i * intervalMs),
+  }))
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockComputeEffective.mockReturnValue(60)
+  mockAddJitter.mockImplementation((v: number) => v)
+  // Ensure boss.insert is a spy (not in setup.ts's default mock)
+  if (!mockBoss.insert) {
+    mockBoss.insert = vi.fn().mockResolvedValue()
+  }
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// scheduleFeedRefresh
+// ─────────────────────────────────────────────────────────────────────────────
+describe("scheduleFeedRefresh", () => {
+  it("sends to FEED_REFRESH_QUEUE with singletonKey, no retryLimit/retryDelay", async () => {
+    await scheduleFeedRefresh("feed_1")
+
+    expect(mockBoss.send).toHaveBeenCalledWith(
+      "feed-refresh",
+      { feedId: "feed_1" },
+      { singletonKey: "feed_1" },
+    )
+    // Verify no retryLimit or retryDelay
+    const opts = mockBoss.send.mock.calls[0][2]
+    expect(opts).not.toHaveProperty("retryLimit")
+    expect(opts).not.toHaveProperty("retryDelay")
+  })
+
+  it("passes priority option when provided", async () => {
+    await scheduleFeedRefresh("feed_1", { priority: 5 })
+
+    expect(mockBoss.send).toHaveBeenCalledWith(
+      "feed-refresh",
+      { feedId: "feed_1" },
+      { singletonKey: "feed_1", priority: 5 },
+    )
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// registerFeedCrawler — worker behavior
+// ─────────────────────────────────────────────────────────────────────────────
+describe("registerFeedCrawler", () => {
+  let feedRefreshHandler: (jobs: any[]) => Promise<void>
+  let feedRefreshAllHandler: (jobs: any[]) => Promise<void>
+
+  beforeEach(async () => {
+    // Capture the handler registered with boss.work
+    mockBoss.work.mockImplementation(async (queue: string, ...args: any[]) => {
+      const handler = args.length === 2 ? args[1] : args[0]
+      if (queue === "feed-refresh") {
+        feedRefreshHandler = handler
+      } else if (queue === "feed-refresh-all") {
+        feedRefreshAllHandler = handler
+      }
+    })
+
+    await registerFeedCrawler()
+  })
+
+  it("creates both queues", () => {
+    expect(mockBoss.createQueue).toHaveBeenCalledWith("feed-refresh")
+    expect(mockBoss.createQueue).toHaveBeenCalledWith("feed-refresh-all")
+  })
+
+  it("schedules fan-out at */5 cron (not */30)", () => {
+    expect(mockBoss.schedule).toHaveBeenCalledWith("feed-refresh-all", "*/5 * * * *")
+  })
+
+  describe("per-feed worker — 304 response", () => {
+    it("sets nextCheckAt using existing median without recomputing", async () => {
+      const feed = makeFeed({ medianPublishIntervalMinutes: 120, ttl: 30 })
+
+      // Build a proper 304 response without body (null-body status)
+      const res304 = Object.create(Response.prototype, {
+        status: { value: 304 },
+        ok: { value: false },
+        headers: { value: new Headers() },
+      })
+
+      // Mock: safeFetch returns 304
+      mockSafeFetch.mockResolvedValue({
+        response: res304,
+        text: () => "",
+        bytes: new Uint8Array(0),
+      })
+
+      // Track select calls
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          // Feed lookup
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([feed]),
+              }),
+            }),
+          } as any
+        }
+        // userMinInterval query
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      // Mock update chain
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // computeEffectiveInterval should be called with existing median
+      expect(mockComputeEffective).toHaveBeenCalledWith({
+        userMinInterval: null,
+        medianMinutes: 120,
+        ttl: 30,
+      })
+    })
+  })
+
+  describe("per-feed worker — success with new entries", () => {
+    it("computes median from recent entries and sets nextCheckAt", async () => {
+      // 5 entries, 60 minutes apart
+      const entryTimestamps = makeEntryTimestamps(5, 60 * 60 * 1000)
+
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          // Feed lookup
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([makeFeed({ ttl: 30 })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          // Median computation: recent entries query
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue(entryTimestamps),
+                }),
+              }),
+            }),
+          } as any
+        }
+        // userMinInterval query
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      // Mock: safeFetch returns 200 with RSS content
+      mockSafeFetch.mockResolvedValue({
+        response: new Response("<rss></rss>", {
+          status: 200,
+          headers: { "content-type": "application/xml" },
+        }),
+        text: () => "<rss></rss>",
+        bytes: new TextEncoder().encode("<rss></rss>"),
+      })
+
+      const now = Date.now()
+      // Mock: parseRSSXML returns entries
+      mockParseRSSXML.mockReturnValue({
+        entries: [
+          {
+            title: "Entry 1",
+            url: "https://example.com/1",
+            content: "content",
+            description: "desc",
+            guid: "guid-1",
+            author: "author",
+            media: [],
+            attachments: [],
+            categories: [],
+            language: null,
+            authorUrl: null,
+            publishedAt: new Date(now - 1000).toISOString(),
+          },
+        ],
+        language: "en",
+        ttl: 30,
+      } as any)
+
+      // Mock transaction + update
+      const txChain: Record<string, any> = {}
+      for (const m of [
+        "insert",
+        "update",
+        "values",
+        "set",
+        "from",
+        "where",
+        "onConflictDoNothing",
+      ]) {
+        txChain[m] = vi.fn().mockReturnValue(txChain)
+      }
+      txChain.where = vi.fn().mockResolvedValue()
+      ;(mockDb as any).transaction.mockImplementation(async (fn: (tx: any) => any) => fn(txChain))
+
+      // Mock: update for median + nextCheckAt
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // Verify computeEffectiveInterval was called (for nextCheckAt scheduling)
+      expect(mockComputeEffective).toHaveBeenCalled()
+      // Verify addJitter was called (for nextCheckAt)
+      expect(mockAddJitter).toHaveBeenCalled()
+    })
+  })
+
+  describe("per-feed worker — error handling", () => {
+    it("sets nextCheckAt with error backoff (2x effective, capped at MAX_INTERVAL)", async () => {
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          // Feed lookup
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi
+                  .fn()
+                  .mockResolvedValue([makeFeed({ medianPublishIntervalMinutes: 120, ttl: 30 })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          // Re-fetch feed for error backoff
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{ medianPublishIntervalMinutes: 120, ttl: 30 }]),
+              }),
+            }),
+          } as any
+        }
+        // userMinInterval
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      // Mock: safeFetch throws an error
+      mockSafeFetch.mockRejectedValue(new Error("Connection timeout"))
+
+      // Mock: update for error recording
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      mockComputeEffective.mockReturnValue(120)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // addJitter should be called with min(effective * 2, MAX_INTERVAL)
+      // effective=120, so 120*2=240, min(240, 1440) = 240
+      expect(mockAddJitter).toHaveBeenCalledWith(240)
+    })
+
+    it("caps error backoff at MAX_INTERVAL", async () => {
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi
+                  .fn()
+                  .mockResolvedValue([makeFeed({ medianPublishIntervalMinutes: 2000, ttl: null })]),
+              }),
+            }),
+          } as any
+        }
+        if (selectCallCount === 2) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi
+                  .fn()
+                  .mockResolvedValue([{ medianPublishIntervalMinutes: 2000, ttl: null }]),
+              }),
+            }),
+          } as any
+        }
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      mockSafeFetch.mockRejectedValue(new Error("HTTP 500"))
+
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      // effective = 1440 (MAX_INTERVAL), so 1440*2=2880, min(2880, 1440) = 1440
+      mockComputeEffective.mockReturnValue(1440)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      expect(mockAddJitter).toHaveBeenCalledWith(1440)
+    })
+  })
+
+  describe("per-feed worker — success with no new entries", () => {
+    it("uses existing median for nextCheckAt", async () => {
+      const feed = makeFeed({ medianPublishIntervalMinutes: 90, ttl: 15 })
+
+      let selectCallCount = 0
+      mockDb.select.mockImplementation(() => {
+        selectCallCount++
+        if (selectCallCount === 1) {
+          return {
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([feed]),
+              }),
+            }),
+          } as any
+        }
+        // userMinInterval
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([{ minInterval: null }]),
+          }),
+        } as any
+      })
+
+      mockSafeFetch.mockResolvedValue({
+        response: new Response("<rss></rss>", {
+          status: 200,
+          headers: { "content-type": "application/xml" },
+        }),
+        text: () => "<rss></rss>",
+        bytes: new TextEncoder().encode("<rss></rss>"),
+      })
+
+      // parseRSSXML returns no entries
+      mockParseRSSXML.mockReturnValue({
+        entries: [],
+        language: null,
+        ttl: 15,
+      } as any)
+
+      mockDb.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(),
+        }),
+      } as any)
+
+      await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
+
+      // Should use existing median
+      expect(mockComputeEffective).toHaveBeenCalledWith({
+        userMinInterval: null,
+        medianMinutes: 90,
+        ttl: 15,
+      })
+    })
+  })
+
+  describe("fan-out worker", () => {
+    it("queries feeds with nextCheckAt IS NULL OR <= now(), with EXISTS subscriptions", async () => {
+      // Ensure boss.insert is available as a spy
+      mockBoss.insert = vi.fn().mockResolvedValue()
+
+      // Mock: select feeds due for refresh
+      mockDb.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: "feed_1" }, { id: "feed_2" }]),
+        }),
+      } as any)
+
+      await feedRefreshAllHandler([{}])
+
+      // Should batch-insert jobs
+      expect(mockBoss.insert).toHaveBeenCalledWith("feed-refresh", [
+        { data: { feedId: "feed_1" }, singletonKey: "feed_1" },
+        { data: { feedId: "feed_2" }, singletonKey: "feed_2" },
+      ])
+    })
+
+    it("does not insert if no feeds are due", async () => {
+      mockBoss.insert = vi.fn().mockResolvedValue()
+
+      mockDb.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([]),
+        }),
+      } as any)
+
+      await feedRefreshAllHandler([{}])
+
+      expect(mockBoss.insert).not.toHaveBeenCalled()
+    })
+  })
+})

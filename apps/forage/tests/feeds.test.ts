@@ -14,6 +14,7 @@ beforeEach(() => {
 describe("GET /feeds — Get feed by ID or URL", () => {
   it("happy path — returns feed and analytics when queried by id", async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const nextCheckAt = new Date("2026-07-03T12:00:00.000Z")
     vi.mocked(db.execute).mockResolvedValueOnce([
       {
         id: "feed_abc123",
@@ -22,6 +23,8 @@ describe("GET /feeds — Get feed by ID or URL", () => {
         subscriptionCount: 5,
         updatesPerWeek: 3,
         latestEntryPublishedAt: new Date(),
+        medianPublishIntervalMinutes: 45,
+        nextCheckAt,
       },
     ] as any)
     const { status, body } = await makeJsonRequest("GET", "/feeds", {
@@ -35,6 +38,11 @@ describe("GET /feeds — Get feed by ID or URL", () => {
     expect(body.data.analytics).toMatchObject({
       updatesPerWeek: expect.any(Number),
       subscriptionCount: expect.any(Number),
+    })
+    // Informational adaptive-scheduling fields (rev2 §6) surfaced read-only on the feed detail row
+    expect(body.data.feed).toMatchObject({
+      medianPublishIntervalMinutes: 45,
+      nextCheckAt: nextCheckAt.toISOString(),
     })
   })
 

@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm"
+import { and, desc, eq, min, sql } from "drizzle-orm"
 import type { Job } from "pg-boss"
 
 import { db, entriesTable, feedsTable, subscriptionsTable } from "../db"
 import { boss } from "./boss"
+import { addJitter, computeEffectiveInterval, MAX_INTERVAL } from "./crawl-interval"
 import { generateSnowflakeId } from "./id"
 import { FEED_REFRESH_ALL_QUEUE, FEED_REFRESH_QUEUE } from "./queues"
 import { parseRSSXML } from "./rss-parser"
@@ -12,7 +13,7 @@ export interface ScheduleFeedRefreshOptions {
   priority?: number
 }
 
-// (b) + (c) Job dedup via singletonKey + retry config
+// Job dedup via singletonKey (pg-boss retry removed — app-level backoff via nextCheckAt)
 export async function scheduleFeedRefresh(
   feedId: string,
   options?: ScheduleFeedRefreshOptions,
@@ -22,11 +23,93 @@ export async function scheduleFeedRefresh(
     { feedId },
     {
       singletonKey: feedId,
-      retryLimit: 2,
-      retryDelay: 60,
       ...(options?.priority !== undefined ? { priority: options.priority } : {}),
     },
   )
+}
+
+/**
+ * Compute the median of positive inter-entry intervals from the 50 most recent entries.
+ * Requires ≥3 positive diffs; returns null otherwise.
+ * Result is in minutes.
+ */
+async function computeMedianPublishInterval(feedId: string): Promise<number | null> {
+  const recentEntries = await db
+    .select({ publishedAt: entriesTable.publishedAt })
+    .from(entriesTable)
+    .where(eq(entriesTable.feedId, feedId))
+    .orderBy(desc(entriesTable.publishedAt))
+    .limit(50)
+
+  if (recentEntries.length < 2) return null
+
+  // Compute positive inter-entry intervals (in minutes)
+  const diffs: number[] = []
+  for (let i = 0; i < recentEntries.length - 1; i++) {
+    const newer = recentEntries[i]!.publishedAt.getTime()
+    const older = recentEntries[i + 1]!.publishedAt.getTime()
+    const diffMinutes = (newer - older) / (1000 * 60)
+    if (diffMinutes > 0) {
+      diffs.push(diffMinutes)
+    }
+  }
+
+  if (diffs.length < 3) return null
+
+  // Median of sorted positive diffs
+  diffs.sort((a, b) => a - b)
+  const mid = Math.floor(diffs.length / 2)
+  const median = diffs.length % 2 === 0 ? (diffs[mid - 1]! + diffs[mid]!) / 2 : diffs[mid]!
+  return Math.round(median)
+}
+
+/**
+ * Query the minimum user-configured refresh interval for a feed's subscribers.
+ * Returns null if no subscriber has set a preference.
+ */
+async function getUserMinInterval(feedId: string): Promise<number | null> {
+  const [result] = await db
+    .select({ minInterval: min(subscriptionsTable.refreshIntervalMinutes) })
+    .from(subscriptionsTable)
+    .where(
+      and(
+        eq(subscriptionsTable.feedId, feedId),
+        sql`${subscriptionsTable.refreshIntervalMinutes} IS NOT NULL`,
+      ),
+    )
+
+  return result?.minInterval ?? null
+}
+
+/**
+ * Compute nextCheckAt for a feed and update feeds row with it.
+ * Called at every terminal outcome of the per-feed worker.
+ */
+async function setNextCheckAt(
+  feedId: string,
+  opts: {
+    medianMinutes: number | null
+    ttl: number | null
+    isError?: boolean
+  },
+): Promise<void> {
+  const userMinInterval = await getUserMinInterval(feedId)
+  const effective = computeEffectiveInterval({
+    userMinInterval,
+    medianMinutes: opts.medianMinutes,
+    ttl: opts.ttl,
+  })
+
+  let intervalMinutes: number
+  if (opts.isError) {
+    // Error backoff: double the effective interval, capped at MAX_INTERVAL
+    intervalMinutes = addJitter(Math.min(effective * 2, MAX_INTERVAL))
+  } else {
+    intervalMinutes = addJitter(effective)
+  }
+
+  const nextCheckAt = new Date(Date.now() + intervalMinutes * 60 * 1000)
+  await db.update(feedsTable).set({ nextCheckAt }).where(eq(feedsTable.id, feedId))
 }
 
 export async function registerFeedCrawler(): Promise<void> {
@@ -65,9 +148,16 @@ export async function registerFeedCrawler(): Promise<void> {
                 checkedAt: new Date(),
                 errorMessage: null,
                 errorAt: null,
+                errorCount: 0,
                 updatedAt: new Date(),
               })
               .where(eq(feedsTable.id, feedId))
+
+            // 304: no new data — use existing median, don't recompute
+            await setNextCheckAt(feedId, {
+              medianMinutes: feed.medianPublishIntervalMinutes,
+              ttl: feed.ttl,
+            })
             continue
           }
           // (a) HTTP status check
@@ -132,6 +222,7 @@ export async function registerFeedCrawler(): Promise<void> {
                   latestEntryPublishedAt: latestDate,
                   errorMessage: null,
                   errorAt: null,
+                  errorCount: 0,
                   updatedAt: new Date(),
                   checkedAt: new Date(),
                   etagHeader: res.headers.get("etag") || null,
@@ -140,12 +231,27 @@ export async function registerFeedCrawler(): Promise<void> {
                 })
                 .where(eq(feedsTable.id, feedId))
             })
+
+            // Success with new entries: recompute median from the latest data
+            const medianMinutes = await computeMedianPublishInterval(feedId)
+            if (medianMinutes != null) {
+              await db
+                .update(feedsTable)
+                .set({ medianPublishIntervalMinutes: medianMinutes })
+                .where(eq(feedsTable.id, feedId))
+            }
+
+            await setNextCheckAt(feedId, {
+              medianMinutes: medianMinutes ?? feed.medianPublishIntervalMinutes,
+              ttl: parsed.ttl || feed.ttl,
+            })
           } else {
             await db
               .update(feedsTable)
               .set({
                 errorMessage: null,
                 errorAt: null,
+                errorCount: 0,
                 updatedAt: new Date(),
                 checkedAt: new Date(),
                 etagHeader: res.headers.get("etag") || null,
@@ -153,6 +259,12 @@ export async function registerFeedCrawler(): Promise<void> {
                 ttl: parsed.ttl || null,
               })
               .where(eq(feedsTable.id, feedId))
+
+            // Success with no new entries: use existing median
+            await setNextCheckAt(feedId, {
+              medianMinutes: feed.medianPublishIntervalMinutes,
+              ttl: parsed.ttl || feed.ttl,
+            })
           }
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err)
@@ -160,8 +272,31 @@ export async function registerFeedCrawler(): Promise<void> {
           try {
             await db
               .update(feedsTable)
-              .set({ errorMessage: message, errorAt: new Date(), updatedAt: new Date() })
+              .set({
+                errorMessage: message,
+                errorAt: new Date(),
+                errorCount: sql`COALESCE(${feedsTable.errorCount}, 0) + 1`,
+                updatedAt: new Date(),
+              })
               .where(eq(feedsTable.id, feedId))
+
+            // Error backoff: fetch current feed state for median/ttl
+            const [currentFeed] = await db
+              .select({
+                medianPublishIntervalMinutes: feedsTable.medianPublishIntervalMinutes,
+                ttl: feedsTable.ttl,
+              })
+              .from(feedsTable)
+              .where(eq(feedsTable.id, feedId))
+              .limit(1)
+
+            if (currentFeed) {
+              await setNextCheckAt(feedId, {
+                medianMinutes: currentFeed.medianPublishIntervalMinutes,
+                ttl: currentFeed.ttl,
+                isError: true,
+              })
+            }
           } catch (dbErr) {
             console.error("Failed to record feed error:", feedId, dbErr)
           }
@@ -170,21 +305,25 @@ export async function registerFeedCrawler(): Promise<void> {
     },
   )
 
-  // (g) Batch boss.insert in refresh-all
+  // Fan-out: query feeds due for refresh based on nextCheckAt
   await boss.work(FEED_REFRESH_ALL_QUEUE, async (_jobs: Job[]) => {
     const rows = await db
-      .selectDistinct({ feedId: subscriptionsTable.feedId })
-      .from(subscriptionsTable)
-      .where(eq(subscriptionsTable.type, "feed"))
+      .select({ id: feedsTable.id })
+      .from(feedsTable)
+      .where(
+        and(
+          sql`EXISTS (SELECT 1 FROM ${subscriptionsTable} WHERE ${subscriptionsTable.feedId} = ${feedsTable.id} AND ${subscriptionsTable.type} = 'feed')`,
+          sql`(${feedsTable.nextCheckAt} IS NULL OR ${feedsTable.nextCheckAt} <= NOW())`,
+        ),
+      )
 
-    const jobs = rows
-      .filter((r) => r.feedId)
-      .map((r) => ({
-        data: { feedId: r.feedId! },
-        singletonKey: r.feedId!,
-      }))
+    const jobs = rows.map((r) => ({
+      data: { feedId: r.id },
+      singletonKey: r.id,
+    }))
     if (jobs.length > 0) await boss.insert(FEED_REFRESH_QUEUE, jobs)
   })
 
-  await boss.schedule(FEED_REFRESH_ALL_QUEUE, "*/30 * * * *")
+  // Changed from */30 to */5 — 5-minute tick for adaptive scheduling
+  await boss.schedule(FEED_REFRESH_ALL_QUEUE, "*/5 * * * *")
 }

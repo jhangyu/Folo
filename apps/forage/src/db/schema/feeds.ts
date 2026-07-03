@@ -22,12 +22,16 @@ export const feedsTable = pgTable(
     ttl: integer("ttl"),
     etagHeader: text("etag_header"),
     lastModifiedHeader: text("last_modified_header"),
+    medianPublishIntervalMinutes: integer("median_publish_interval_minutes"),
+    nextCheckAt: timestamp("next_check_at"),
+    errorCount: integer("error_count").default(0),
     updatedAt: timestamp("updated_at").defaultNow(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex("feeds_url_idx").on(t.url),
     index("feeds_owner_user_id_idx").on(t.ownerUserId),
+    index("feeds_next_check_at_idx").on(t.nextCheckAt),
   ],
 )
 

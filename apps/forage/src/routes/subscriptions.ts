@@ -6,6 +6,7 @@ import { z } from "zod"
 import type { SubscriptionInsert } from "../db"
 import { db, feedsTable, listsTable, subscriptionsTable, usersTable } from "../db"
 import { boss } from "../lib/boss"
+import { ALLOWED_INTERVALS } from "../lib/crawl-interval"
 import { scheduleFeedRefresh } from "../lib/feed-crawler"
 import { generateSnowflakeId } from "../lib/id"
 import { FEED_REFRESH_QUEUE } from "../lib/queues"
@@ -26,6 +27,13 @@ const IMPORT_CHUNK_SIZE = 500
 const app = new Hono<{ Variables: AuthVariables }>()
 
 const FeedViewTypeSchema = z.number().int().min(-1).max(7)
+
+// refresh_interval_minutes must be one of the pre-defined cascade steps (or null/omitted = Auto)
+const RefreshIntervalSchema = z
+  .number()
+  .refine((v) => (ALLOWED_INTERVALS as readonly number[]).includes(v), {
+    message: `refreshIntervalMinutes must be one of: ${ALLOWED_INTERVALS.join(", ")}`,
+  })
 
 // ── OPML helpers ─────────────────────────────────────────────────────────────
 
@@ -122,6 +130,7 @@ app.get("/", async (c) => {
     createdAt: row.subscriptions.createdAt,
     isPrivate: row.subscriptions.isPrivate,
     hideFromTimeline: row.subscriptions.hideFromTimeline ?? null,
+    refreshIntervalMinutes: row.subscriptions.refreshIntervalMinutes ?? null,
     feeds: row.feeds
       ? {
           type: "feed" as const,
@@ -163,6 +172,7 @@ app.post("/", async (c) => {
     hideFromTimeline: z.boolean().nullish(),
     title: z.string().nullish(),
     TOTPCode: z.string().optional(),
+    refreshIntervalMinutes: RefreshIntervalSchema.nullish(),
   })
   const body = await c.req.json().catch(() => ({}))
   const result = bodySchema.safeParse(body)
@@ -180,6 +190,7 @@ app.post("/", async (c) => {
     isPrivate,
     hideFromTimeline,
     title,
+    refreshIntervalMinutes,
   } = result.data
 
   const type: "feed" | "list" = listId ? "list" : "feed"
@@ -204,6 +215,9 @@ app.post("/", async (c) => {
       let feedTitle = title ?? null
       let feedDescription: string | null = null
       let feedSiteUrl: string | null = null
+      // rev2 §2/§6: persist the publisher's declared TTL at creation time so it's available
+      // to computeEffectiveInterval() for cold-start scheduling before the first crawl completes.
+      let feedTtl: number | null = null
       try {
         const { response: rssResponse, text } = await safeFetch(url, {
           timeoutMs: 5000,
@@ -214,6 +228,7 @@ app.post("/", async (c) => {
           feedTitle = feedTitle || parsed.title || null
           feedDescription = parsed.description || null
           feedSiteUrl = parsed.siteUrl || null
+          feedTtl = parsed.ttl || null
         }
       } catch {
         // RSS fetch failed (SSRF blocked, timeout, etc.), proceed with bare record
@@ -227,6 +242,7 @@ app.post("/", async (c) => {
           title: feedTitle,
           description: feedDescription,
           siteUrl: feedSiteUrl,
+          ttl: feedTtl,
           createdAt: new Date(),
           updatedAt: new Date(),
         })
@@ -254,6 +270,7 @@ app.post("/", async (c) => {
     isPrivate,
     hideFromTimeline: hideFromTimeline ?? false,
     title: title ?? null,
+    refreshIntervalMinutes: refreshIntervalMinutes ?? null,
     createdAt: new Date(),
     updatedAt: new Date(),
   }
@@ -304,6 +321,7 @@ app.patch("/", async (c) => {
     isPrivate: z.boolean().optional(),
     hideFromTimeline: z.boolean().nullish(),
     title: z.string().nullish(),
+    refreshIntervalMinutes: RefreshIntervalSchema.nullish(),
   })
   const body = await c.req.json().catch(() => ({}))
   const result = bodySchema.safeParse(body)
@@ -312,7 +330,16 @@ app.patch("/", async (c) => {
   }
 
   const userId = c.get("session")!.user.id
-  const { feedId, listId, view, category, isPrivate, hideFromTimeline, title } = result.data
+  const {
+    feedId,
+    listId,
+    view,
+    category,
+    isPrivate,
+    hideFromTimeline,
+    title,
+    refreshIntervalMinutes,
+  } = result.data
 
   if (!feedId && !listId) {
     return c.json({ code: 400, message: "feedId or listId is required" }, 400)
@@ -328,6 +355,7 @@ app.patch("/", async (c) => {
   if (isPrivate !== undefined) updates.isPrivate = isPrivate
   if (hideFromTimeline !== undefined) updates.hideFromTimeline = hideFromTimeline
   if (title !== undefined) updates.title = title
+  if (refreshIntervalMinutes !== undefined) updates.refreshIntervalMinutes = refreshIntervalMinutes
 
   await db
     .update(subscriptionsTable)

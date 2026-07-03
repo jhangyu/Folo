@@ -67,6 +67,7 @@ describe("GET /subscriptions — List subscriptions (filtered by view/userId)", 
         category: null,
         isPrivate: false,
         hideFromTimeline: null,
+        refreshIntervalMinutes: 60,
         createdAt: new Date("2025-11-26T23:31:10.183Z"),
         updatedAt: new Date("2025-11-26T23:31:10.183Z"),
       },
@@ -116,6 +117,7 @@ describe("GET /subscriptions — List subscriptions (filtered by view/userId)", 
       title: null,
       isPrivate: false,
       hideFromTimeline: null,
+      refreshIntervalMinutes: 60,
       feeds: {
         type: "feed",
         id: "feed_1",
@@ -224,6 +226,47 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
     expect(Object.values(body.unread)).toEqual([0])
   })
 
+  it("happy path — subscribe by URL persists parsed RSS <ttl> onto the new feed row", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { safeFetch: safeFetchMock } = await import("../src/lib/safe-fetch")
+    const rssXml =
+      '<?xml version="1.0"?><rss><channel><title>Feed</title><ttl>90</ttl></channel></rss>'
+    vi.mocked(safeFetchMock).mockResolvedValueOnce({
+      response: new Response(rssXml, { status: 200 }),
+      text: () => rssXml,
+      bytes: new TextEncoder().encode(rssXml),
+    })
+    const mockFeed = {
+      id: "feed_new_ttl",
+      url: "https://example.com/ttlfeed.xml",
+      title: "Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any) // existing feed lookup: none
+      .mockResolvedValueOnce([] as any) // insert feed
+      .mockResolvedValueOnce([] as any) // insert subscription
+      .mockResolvedValueOnce([mockFeed] as any) // select feed for response
+
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { url: "https://example.com/ttlfeed.xml", view: 0, isPrivate: false },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+
+    const feedInsertCall = vi
+      .mocked((db as any).values)
+      .mock.calls.map((args: any[]) => args[0])
+      .find((v: any) => v && v.url === "https://example.com/ttlfeed.xml")
+    expect(feedInsertCall).toMatchObject({ ttl: 90 })
+  })
+
   it("auth failure — no session token", async () => {
     const { status } = await makeJsonRequest("POST", "/subscriptions", {
       body: { feedId: "feed_abc123", view: 0, isPrivate: false },
@@ -249,6 +292,64 @@ describe("POST /subscriptions — Subscribe to a feed or list", () => {
     })
     expect(status).toBe(400)
     expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+
+  it("happy path — subscribe with a valid refreshIntervalMinutes", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockFeed = {
+      id: "feed_abc123",
+      url: "https://example.com/feed.xml",
+      title: "Test Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([mockFeed] as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false, refreshIntervalMinutes: 60 },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
+  })
+
+  it("validation error — refreshIntervalMinutes not in ALLOWED_INTERVALS", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false, refreshIntervalMinutes: 45 },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+
+  it("happy path — refreshIntervalMinutes omitted defaults to Auto (null)", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockFeed = {
+      id: "feed_abc123",
+      url: "https://example.com/feed.xml",
+      title: "Test Feed",
+      description: null,
+      siteUrl: null,
+      image: null,
+      errorMessage: null,
+      errorAt: null,
+      ownerUserId: null,
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([mockFeed] as any)
+    const { status, body } = await makeJsonRequest("POST", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", view: 0, isPrivate: false },
+    })
+    expect(status).toBe(200)
+    expect(body.code).toBe(0)
   })
 })
 
@@ -331,6 +432,80 @@ describe("PATCH /subscriptions — Update subscription settings", () => {
     const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
       auth: true,
       body: { feedId: "feed_abc123", view: 8 },
+    })
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
+  })
+
+  it("happy path — update refreshIntervalMinutes to a valid value", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockSub = {
+      id: "sub_abc",
+      userId: "test-user-id",
+      feedId: "feed_abc123",
+      listId: null,
+      inboxId: null,
+      type: "feed",
+      view: 0,
+      category: null,
+      title: null,
+      isPrivate: false,
+      hideFromTimeline: null,
+      refreshIntervalMinutes: 120,
+      createdAt: new Date("2026-06-28T00:00:00.000Z"),
+      updatedAt: new Date("2026-06-28T00:00:00.000Z"),
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any) // update query
+      .mockResolvedValueOnce([mockSub] as any) // select after update
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", refreshIntervalMinutes: 120 },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({ refreshIntervalMinutes: 120 }),
+    })
+  })
+
+  it("happy path — clear refreshIntervalMinutes back to Auto (null)", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const mockSub = {
+      id: "sub_abc",
+      userId: "test-user-id",
+      feedId: "feed_abc123",
+      listId: null,
+      inboxId: null,
+      type: "feed",
+      view: 0,
+      category: null,
+      title: null,
+      isPrivate: false,
+      hideFromTimeline: null,
+      refreshIntervalMinutes: null,
+      createdAt: new Date("2026-06-28T00:00:00.000Z"),
+      updatedAt: new Date("2026-06-28T00:00:00.000Z"),
+    }
+    vi.mocked(db.execute)
+      .mockResolvedValueOnce([] as any) // update query
+      .mockResolvedValueOnce([mockSub] as any) // select after update
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", refreshIntervalMinutes: null },
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({ refreshIntervalMinutes: null }),
+    })
+  })
+
+  it("validation error — refreshIntervalMinutes not in ALLOWED_INTERVALS", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(TEST_SESSION as any)
+    const { status, body } = await makeJsonRequest("PATCH", "/subscriptions", {
+      auth: true,
+      body: { feedId: "feed_abc123", refreshIntervalMinutes: 45 },
     })
     expect(status).toBe(400)
     expect(body).toMatchObject({ code: 400, message: "Invalid request body" })
