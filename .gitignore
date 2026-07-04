@@ -39,6 +39,8 @@ apps/desktop/resources/cli
 
 # Local agent artifacts
 .codex/
+.claude/tmp/
+.claude/hooks/.claude/
 
 # E2E outputs
 /apps/desktop/e2e/playwright-report/
@@ -68,6 +70,9 @@ __pycache__/
 
 # Session logs
 docs/logs/
+
+# Release pipeline logs
+/log/
 
 # npm tarballs
 *.tgz
