@@ -1,8 +1,9 @@
 {
   "name": "@follow/monorepo",
   "type": "module",
+  "version": "0.10.1",
   "private": true,
-  "packageManager": "pnpm@10.17.0",
+  "packageManager": "pnpm@11.5.2",
   "description": "Follow everything in one place",
   "author": "Folo Team",
   "license": "AGPL-3.0-only",
@@ -52,6 +53,7 @@
     "eslint-plugin-react-native": "5.0.0",
     "fast-glob": "3.3.3",
     "lint-staged": "16.2.7",
+    "pathe": "2.0.3",
     "prettier": "3.8.1",
     "prettier-plugin-tailwindcss": "0.7.2",
     "raw-body": "3.0.2",

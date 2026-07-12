@@ -8,6 +8,24 @@ packages:
   - "!**/example"
   - "!**/example/**"
 
+allowBuilds:
+  "@firebase/util": true
+  "@tsslint/core": true
+  "@tsslint/eslint": true
+  bufferutil: true
+  core-js: true
+  dtrace-provider: true
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  fs-xattr: true
+  macos-alias: true
+  protobufjs: true
+  sharp: true
+  simple-git-hooks: true
+  unrs-resolver: true
+  workerd: true
+
 catalog:
   "@follow-app/client-sdk": 0.3.95
   "@folo-services/ai-tools": 0.2.66
