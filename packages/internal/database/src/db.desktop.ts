@@ -18,6 +18,13 @@ let db: SqliteRemoteDatabase<typeof schema>
 
 const IDB_NAME = "WA_SQLITE"
 
+/**
+ * When true, SQL errors in the proxy callback will throw instead of being
+ * swallowed. Enabled during migration so that migrateDB's recovery/fallback
+ * path can engage on failure.
+ */
+let _throwOnSqlError = false
+
 export async function initializeDB() {
   const module = await SQLiteESMFactory()
   const sqlite3 = SQLite.Factory(module)
@@ -59,6 +66,9 @@ export async function initializeDB() {
         return { rows }
       } catch (error) {
         console.error(`Error executing SQL: ${sql} with params:${params}`, error)
+        if (_throwOnSqlError) {
+          throw error
+        }
         return { rows: [] }
       } finally {
         releaseLock && releaseLock()
@@ -73,6 +83,7 @@ export async function initializeDB() {
 export { db }
 
 export async function migrateDB() {
+  _throwOnSqlError = true
   try {
     await migrate(db, migrations)
   } catch (error) {
@@ -80,6 +91,8 @@ export async function migrateDB() {
 
     await deleteDB()
     await migrate(db, migrations)
+  } finally {
+    _throwOnSqlError = false
   }
 }
 export async function getDBFile() {
