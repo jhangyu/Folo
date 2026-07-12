@@ -12,21 +12,59 @@ cd "$REPO_ROOT"
 
 log() { echo "[dev.sh] $*"; }
 
-kill_port() {
-  local port=$1
+PID_DIR="$REPO_ROOT/.dev-pids"
+mkdir -p "$PID_DIR"
+
+# Recursively kill a process and all its descendants.
+kill_tree() {
+  local pid=$1
+  # Find children first (depth-first), then kill bottom-up
+  local children
+  children=$(pgrep -P "$pid" 2>/dev/null || true)
+  for child in $children; do
+    kill_tree "$child"
+  done
+  kill "$pid" 2>/dev/null || true
+}
+
+# Kill a service by its PID file (full process tree), then fall back to port + pattern kill.
+kill_service() {
+  local name=$1
+  local port=$2
+  local pidfile="$PID_DIR/$name.pid"
+
+  if [[ -f "$pidfile" ]]; then
+    local pid
+    pid=$(cat "$pidfile")
+    if ps -p "$pid" >/dev/null 2>&1; then
+      log "Killing $name process tree (pid $pid)..."
+      kill_tree "$pid"
+      sleep 1
+    fi
+    rm -f "$pidfile"
+  fi
+
+  # Fallback: kill anything still on the port
   local pids
   pids=$(lsof -ti :"$port" 2>/dev/null || true)
   if [[ -n "$pids" ]]; then
-    log "Killing processes on port $port..."
+    log "Killing remaining processes on port $port..."
     echo "$pids" | xargs kill -9 2>/dev/null || true
     sleep 1
+  fi
+
+  # Fallback: pattern-based kill for orphaned children
+  if [[ "$name" == "forage" ]]; then
+    pkill -f "tsx.*apps/forage" 2>/dev/null || true
+    pkill -f "node.*apps/forage/src" 2>/dev/null || true
   fi
 }
 
 cmd_web() {
   log "Restarting frontend (dev:web)..."
-  kill_port 2233
+  kill_service web 2233
   nohup pnpm dev:web > /tmp/folo-web.log 2>&1 &
+  echo $! > "$PID_DIR/web.pid"
   sleep 3
   if lsof -ti :2233 >/dev/null 2>&1; then
     log "Frontend running → http://localhost:2233/"
@@ -37,11 +75,12 @@ cmd_web() {
 
 cmd_forage() {
   log "Restarting forage backend..."
-  kill_port 3000
-  (cd apps/forage && nohup pnpm dev > /tmp/folo-forage.log 2>&1 &)
+  kill_service forage 3000
+  (cd apps/forage && nohup pnpm dev > /tmp/folo-forage.log 2>&1 &
+   echo $! > "$PID_DIR/forage.pid")
   sleep 2
   if lsof -ti :3000 >/dev/null 2>&1; then
-    log "Forage running → http://localhost:3000/"
+    log "Forage running → http://localhost:3387/"
   else
     log "Forage may still be starting, check: tail -f /tmp/folo-forage.log"
   fi
@@ -64,9 +103,22 @@ cmd_all() {
 
 cmd_stop() {
   log "Stopping local dev processes..."
-  kill_port 2233
-  kill_port 3000
-  log "Stopped. (Docker db/redis untouched — use 'docker compose down' to stop those)"
+  kill_service web 2233
+  kill_service forage 3000
+  log "Stopped. (Docker db/redis untouched — use 'down' to stop those too)"
+}
+
+cmd_down() {
+  cmd_stop
+  log "Stopping docker containers..."
+  docker compose down
+  log "All services stopped."
+}
+
+cmd_restart() {
+  log "Full restart: stopping everything then starting all services..."
+  cmd_stop
+  cmd_all
 }
 
 cmd_status() {
@@ -89,21 +141,31 @@ usage() {
 Usage: bash scripts/dev.sh [command]
 
 Commands:
-  (default)   Restart frontend only (port 2233)
-  all         Restart everything: db + redis + forage + frontend
+  (default)   Start everything: db + redis + forage + frontend
+  restart     Stop all then start everything
+  web         Restart frontend only (port 2233)
   forage      Restart forage backend only (port 3000)
   db          Start postgres + redis via docker compose
-  stop        Kill frontend + forage processes
+  stop        Kill frontend + forage processes (docker untouched)
+  down        Stop everything including docker containers
   status      Show running services
 EOF
 }
 
 case "${1:-}" in
-  all)    cmd_all ;;
-  forage) cmd_forage ;;
-  db)     cmd_db ;;
-  stop)   cmd_stop ;;
-  status) cmd_status ;;
+  ""|--)      cmd_all ;;
+  all)        cmd_all ;;
+  restart)    cmd_restart ;;
+  web)        cmd_web ;;
+  forage)     cmd_forage ;;
+  db)         cmd_db ;;
+  stop)       cmd_stop ;;
+  down)       cmd_down ;;
+  status)     cmd_status ;;
   help|-h|--help) usage ;;
-  *)      cmd_web ;;
+  *)
+    log "Unknown command: $1"
+    usage
+    exit 1
+    ;;
 esac

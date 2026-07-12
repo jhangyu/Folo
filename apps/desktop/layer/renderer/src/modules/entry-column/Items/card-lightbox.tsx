@@ -153,7 +153,7 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
       <m.div
         ref={panelRef}
         tabIndex={-1}
-        className="relative flex max-h-[90vh] w-[clamp(45ch,80vw,90%)] flex-col overflow-y-auto rounded-xl bg-background shadow-2xl outline-none"
+        className="relative flex max-h-[100vh] w-[clamp(45ch,80vw,90%)] select-text flex-col overflow-y-auto rounded-xl bg-background shadow-2xl outline-none"
         variants={panelVariants}
         initial="hidden"
         animate="visible"
@@ -166,7 +166,7 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
         {/* Scrollable content area */}
         <div className="mx-auto w-[85%] pb-16">
           <EntryTitle entryId={entryId} containerClassName="mt-8 print:mt-6" />
-          <ArticleContentRenderer entryId={entryId} imgMaxHeightCSS="calc(90vh * 0.85)" />
+          <ArticleContentRenderer entryId={entryId} imgMaxHeightCSS="calc(100vh * 0.85)" />
           <EntryAttachments entryId={entryId} />
         </div>
       </m.div>

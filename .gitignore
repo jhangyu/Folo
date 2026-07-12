@@ -76,3 +76,4 @@ docs/logs/
 
 # npm tarballs
 *.tgz
+.dev-pids/
