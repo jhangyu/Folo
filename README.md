@@ -1,3 +1,53 @@
+> **Folo Self-Hosted** — a fork of [RSSNext/Folo](https://github.com/RSSNext/Folo) with a self-hosted backend, Docker deployment, and additional view modes.
+
+## What's Different in This Fork
+
+- **Self-hosted backend (Forage)** — Hono API server with Postgres + Redis, replacing the upstream cloud service; includes auto DB migrations on startup
+- **One-click Docker deployment** — `docker compose up -d` with prebuilt images ([`jhangyu/forage`](https://hub.docker.com/r/jhangyu/forage), [`jhangyu/folo`](https://hub.docker.com/r/jhangyu/folo))
+- **Card View & List View** — two additional feed view modes with lightbox reader and inline expand
+- **Adaptive feed crawl** — per-subscription refresh interval settings (manual or auto scheduling)
+- **No OPML import quota** — unlimited feed import
+
+## Self-Hosted Quick Start
+
+1. Clone the repo:
+   ```bash
+   git clone https://github.com/jhangyu/Folo.git && cd Folo
+   ```
+2. Create your `.env` from the example:
+   ```bash
+   cp apps/forage/.env.example .env
+   ```
+3. Edit `.env` — fill in the required variables below, then start everything:
+   ```bash
+   docker compose up -d
+   ```
+4. Open [http://localhost:2234](http://localhost:2234)
+
+### Required Environment Variables
+
+| Variable            | Description                                             |
+| ------------------- | ------------------------------------------------------- |
+| `POSTGRES_PASSWORD` | PostgreSQL password                                     |
+| `REDIS_PASSWORD`    | Redis password                                          |
+| `BETTER_AUTH_URL`   | Public URL of the Forage server (for auth callbacks)    |
+| `AUTH_SECRET`       | Random secret, min 32 chars (`openssl rand -base64 32`) |
+| `CORS_ORIGIN`       | Allowed origins, comma-separated                        |
+
+### Optional Environment Variables
+
+| Variable       | Default                 | Description          |
+| -------------- | ----------------------- | -------------------- |
+| `WEB_PORT`     | `2234`                  | Folo web UI port     |
+| `SERVER_PORT`  | `3000`                  | Forage API port      |
+| `VITE_WEB_URL` | `http://localhost:2234` | Public URL of web UI |
+
+---
+
+_Below is the original upstream README from [RSSNext/Folo](https://github.com/RSSNext/Folo)._
+
+---
+
 <div align="center">
   <a href="https://github.com/RSSNext/Folo">
     <img src="https://github.com/RSSNext/Folo/raw/refs/heads/dev/apps/desktop/layer/renderer/public/icon.svg" alt="Logo" width="80" height="80">
