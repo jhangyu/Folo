@@ -1,11 +1,22 @@
 import { ActionButton } from "@follow/components/ui/button/action-button.js"
+import { ScrollElementContext } from "@follow/components/ui/scroll-area/ctx.js"
 import { usePrefetchEntryDetail } from "@follow/store/entry/hooks"
 import { unreadSyncService } from "@follow/store/unread/store"
 import { cn } from "@follow/utils/utils"
 import { useAtomValue, useSetAtom } from "jotai"
 import type { Variants } from "motion/react"
 import { AnimatePresence } from "motion/react"
-import { memo, useCallback, useEffect, useMemo, useRef } from "react"
+import {
+  memo,
+  startTransition as startTransitionUntracked,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react"
 
 import { cardLightboxEntryIdAtom } from "~/atoms/card-lightbox"
 import { m } from "~/components/common/Motion"
@@ -74,6 +85,12 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
   const navigate = useNavigateEntry()
   const { view } = useRouteParams()
   const panelRef = useRef<HTMLDivElement>(null)
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  // Transition wrapper for entryId changes triggered from inside this component
+  // (prev/next nav + arrow keys). Marks the resulting re-render as interruptible
+  // so React can paint/keep the current frame responsive instead of blocking the
+  // click/keydown task on the full article commit (F1).
+  const [isPending, startTransition] = useTransition()
   const close = useCallback(() => {
     setEntryId(null)
     navigate({ view, entryId: null })
@@ -83,14 +100,43 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
   const prevId = currentIndex > 0 ? entriesIds[currentIndex - 1] : undefined
   const nextId = currentIndex < entriesIds.length - 1 ? entriesIds[currentIndex + 1] : undefined
 
+  const goToPrev = useCallback(() => {
+    if (prevId) startTransition(() => setEntryId(prevId))
+  }, [prevId, setEntryId, startTransition])
+  const goToNext = useCallback(() => {
+    if (nextId) startTransition(() => setEntryId(nextId))
+  }, [nextId, setEntryId, startTransition])
+
   // Mark entry as read whenever it's displayed
   useEffect(() => {
     unreadSyncService.markEntryAsRead(entryId)
   }, [entryId])
 
-  // Focus the panel to keep Timeline scope active for keyboard shortcuts
+  // Heavy content subtree (title + article body + attachments) is gated behind
+  // `contentMounted` (rAF-delayed past the opening click's task) and reads
+  // `deferredEntryId` instead of `entryId` so React keeps the previously
+  // committed article on screen — non-blocking — while it renders the new one
+  // in the background during prev/next transitions (F1).
+  const [contentMounted, setContentMounted] = useState(false)
   useEffect(() => {
-    panelRef.current?.focus()
+    // Module-level startTransition (not the useTransition() instance below) so
+    // this first-mount flip doesn't share `isPending` with prev/next nav —
+    // isPending should only reflect navigation, not the initial content reveal.
+    const raf = requestAnimationFrame(() => startTransitionUntracked(() => setContentMounted(true)))
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  const deferredEntryId = useDeferredValue(entryId)
+
+  // Focus the panel to keep Timeline scope active for keyboard shortcuts.
+  // Deferred to next animation frame + preventScroll so the expensive focusin
+  // dispatch (F2: 273ms inside Focusable.tsx's focusIn, packages/internal/
+  // components/src/common/Focusable/Focusable.tsx:57-60) runs after the panel
+  // has already painted instead of inside the triggering click/keydown task.
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      panelRef.current?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [entryId])
 
   // Keyboard: Escape → close, ← / → → navigate
@@ -106,34 +152,42 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
         case "ArrowLeft": {
           e.stopPropagation()
           e.preventDefault()
-          if (prevId) setEntryId(prevId)
+          goToPrev()
           break
         }
         case "ArrowRight": {
           e.stopPropagation()
           e.preventDefault()
-          if (nextId) setEntryId(nextId)
+          goToNext()
           break
         }
       }
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
-  }, [close, prevId, nextId, setEntryId])
+  }, [close, goToPrev, goToNext])
 
   return (
-    <m.div
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
-      variants={overlayVariants}
-      initial="hidden"
-      animate="visible"
-      exit="exit"
       onClick={close}
       aria-modal="true"
       role="dialog"
       aria-label="Article reader"
     >
+      {/* Blur lives on its own static, childless layer: the backdrop (card grid)
+          never changes while open, so the compositor caches the blur instead of
+          re-running it on every scroll frame of the panel above. */}
+      <m.div
+        className="pointer-events-none absolute inset-0 bg-black/60 backdrop-blur-[4px]"
+        style={{ transform: "translateZ(0)" }}
+        variants={overlayVariants}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        aria-hidden
+      />
+
       {/* Preload adjacent entries */}
       {prevId && <EntryPrefetcher entryId={prevId} />}
       {nextId && <EntryPrefetcher entryId={nextId} />}
@@ -144,31 +198,50 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
           direction="prev"
           onClick={(e) => {
             e.stopPropagation()
-            setEntryId(prevId)
+            goToPrev()
           }}
         />
       )}
 
-      {/* Main panel — stops overlay click from propagating */}
+      {/* Main panel — stops overlay click from propagating.
+          The motion-animated element (scale transform, rounded clip, shadow) is
+          deliberately NOT the scroll container: scrolling happens on a plain
+          child div so the animated/clipped layer never repaints per frame. */}
       <m.div
         ref={panelRef}
         tabIndex={-1}
-        className="relative flex max-h-[100vh] w-[clamp(45ch,80vw,90%)] select-text flex-col overflow-y-auto rounded-xl bg-background shadow-2xl outline-none"
+        className="relative flex max-h-[100vh] w-[clamp(45ch,80vw,90%)] select-text flex-col overflow-hidden rounded-xl bg-background shadow-2xl outline-none"
         variants={panelVariants}
         initial="hidden"
         animate="visible"
         exit="exit"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Sticky toolbar */}
-        <LightboxToolbar entryId={entryId} onClose={close} />
+        {/* Expose the real scroller so scroll-aware children (BoundingDetection,
+            useScrollViewElement consumers) observe this element instead of the
+            card grid's ScrollArea behind the lightbox. */}
+        <ScrollElementContext value={scroller}>
+          <div ref={setScroller} className="min-h-0 flex-1 overflow-y-auto">
+            {/* Sticky toolbar */}
+            <LightboxToolbar entryId={deferredEntryId} onClose={close} />
 
-        {/* Scrollable content area */}
-        <div className="mx-auto w-[85%] pb-16">
-          <EntryTitle entryId={entryId} containerClassName="mt-8 print:mt-6" />
-          <ArticleContentRenderer entryId={entryId} imgMaxHeightCSS="calc(100vh * 0.85)" />
-          <EntryAttachments entryId={entryId} />
-        </div>
+            {/* Scrollable content area */}
+            <div className="mx-auto w-[85%] pb-16">
+              {contentMounted ? (
+                <div className={cn(isPending && "opacity-60 transition-opacity")}>
+                  <EntryTitle entryId={deferredEntryId} containerClassName="mt-8 print:mt-6" />
+                  <ArticleContentRenderer
+                    entryId={deferredEntryId}
+                    imgMaxHeightCSS="calc(100vh * 0.85)"
+                  />
+                  <EntryAttachments entryId={deferredEntryId} />
+                </div>
+              ) : (
+                <div className="mt-8 h-40 animate-pulse rounded-lg bg-fill-secondary" aria-hidden />
+              )}
+            </div>
+          </div>
+        </ScrollElementContext>
       </m.div>
 
       {/* Next nav arrow */}
@@ -177,11 +250,11 @@ const LightboxContent = memo(({ entryId, entriesIds }: LightboxContentProps) => 
           direction="next"
           onClick={(e) => {
             e.stopPropagation()
-            setEntryId(nextId)
+            goToNext()
           }}
         />
       )}
-    </m.div>
+    </div>
   )
 })
 
@@ -194,8 +267,10 @@ LightboxContent.displayName = "LightboxContent"
 const LightboxToolbar = memo(({ entryId, onClose }: { entryId: string; onClose: () => void }) => {
   const { view } = useRouteParams()
 
+  // ponytail: opaque bg instead of backdrop-blur — blur here re-renders every
+  // scroll frame; restore bg-background/95 backdrop-blur-sm if the look matters
   return (
-    <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-background/95 px-3 py-2 backdrop-blur-sm">
+    <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-background px-3 py-2">
       <div
         className="flex shrink-0 items-center gap-2"
         onClick={(e) => {

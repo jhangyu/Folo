@@ -1,7 +1,11 @@
 import { useScrollViewElement } from "@follow/components/ui/scroll-area/hooks.js"
 import type { FeedViewType } from "@follow/constants"
+import { cn } from "@follow/utils/utils"
+import { useAtomValue } from "jotai"
 import type { FC, ReactNode } from "react"
 import { memo, useCallback, useEffect, useRef } from "react"
+
+import { cardLightboxOpenAtom } from "~/atoms/card-lightbox"
 
 import { EntryColumnShortcutHandler } from "./EntryColumnShortcutHandler"
 import { CardItem, CardItemSkeleton } from "./Items/card-item"
@@ -30,6 +34,15 @@ export const CardGrid: FC<CardGridProps> = memo(
   ({ entriesIds, view, hasNextPage, fetchNextPage, refetch, Footer }) => {
     const scrollRef = useScrollViewElement()
     const sentinelRef = useRef<HTMLDivElement>(null)
+    // Lightbox sits above this grid behind a backdrop blur; skeleton cards below
+    // are fully occluded when it's open, but their `animate-pulse` CSS animation
+    // keeps ticking every frame regardless, forcing style recalc + Layerize and
+    // invalidating the blur compositing layer (see trace-analysis-scroll.md F3).
+    // Keep the skeleton boxes mounted (unmounting shrinks grid height, which can
+    // pull the IntersectionObserver sentinel into range and fire a background
+    // fetchNextPage) — only force their animation off via `!animate-none` while
+    // the lightbox is open, resuming normally on close.
+    const isLightboxOpen = useAtomValue(cardLightboxOpenAtom)
 
     // ── Infinite scroll ──────────────────────────────────────────────────────
     useEffect(() => {
@@ -97,11 +110,18 @@ export const CardGrid: FC<CardGridProps> = memo(
             </EntryItemWrapper>
           ))}
 
-          {/* Skeleton cards appended at the end while next page loads */}
+          {/* Skeleton cards appended at the end while next page loads. Stay mounted
+              (grid geometry must not shift the IntersectionObserver sentinel) but
+              their animate-pulse is force-stopped while the lightbox is open. */}
           {hasNextPage &&
             Array.from({ length: 8 }).map((_, i) => (
-              // eslint-disable-next-line @eslint-react/no-array-index-key
-              <div key={`card-skeleton-${i}`}>{CardItemSkeleton}</div>
+              <div
+                // eslint-disable-next-line @eslint-react/no-array-index-key
+                key={`card-skeleton-${i}`}
+                className={cn(isLightboxOpen && "[&_*]:!animate-none")}
+              >
+                {CardItemSkeleton}
+              </div>
             ))}
         </div>
 
