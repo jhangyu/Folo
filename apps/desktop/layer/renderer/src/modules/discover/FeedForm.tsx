@@ -52,17 +52,66 @@ import { FeedSummary } from "./FeedSummary"
 
 // Self-hosted: allowed adaptive-crawl refresh intervals (minutes). Mirrors apps/forage's
 // ALLOWED_INTERVALS; hardcoded here since the renderer must not import the forage app.
-const ALLOWED_REFRESH_INTERVALS = [15, 30, 60, 120, 360, 720, 1440] as const
-const REFRESH_INTERVAL_OPTIONS = [
-  { value: "auto", label: "Auto (recommended)" },
-  { value: "15", label: "15 minutes" },
-  { value: "30", label: "30 minutes" },
-  { value: "60", label: "1 hour" },
-  { value: "120", label: "2 hours" },
-  { value: "360", label: "6 hours" },
-  { value: "720", label: "12 hours" },
-  { value: "1440", label: "Daily" },
-]
+const ALLOWED_REFRESH_INTERVALS = [
+  15, 30, 60, 120, 240, 360, 480, 720, 1440, 2880, 4320, 7200, 11520, 20160,
+] as const
+
+function formatInterval(minutes: number): string {
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 1440) {
+    const h = minutes / 60
+    return `${Number.isInteger(h) ? h : h.toFixed(1)}h`
+  }
+  const d = minutes / 1440
+  return `${Number.isInteger(d) ? d : d.toFixed(1)}d`
+}
+
+function formatIntervalLabel(minutes: number, t: (key: any, opts?: any) => string): string {
+  if (minutes < 60) return t("feed_form.refresh_minutes", { count: minutes })
+  if (minutes < 1440) {
+    const h = minutes / 60
+    return t("feed_form.refresh_hours", { count: h })
+  }
+  const d = minutes / 1440
+  return t("feed_form.refresh_days", { count: d })
+}
+
+function getRefreshIntervalOptions(
+  t: (key: any, opts?: any) => string,
+  feed?: { ttl?: number | null; medianPublishIntervalMinutes?: number | null },
+) {
+  const AUTO_MIN = 30,
+    AUTO_MAX = 11520,
+    TTL_CAP = 10080,
+    BOOTSTRAP = 60
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
+
+  let effective: number | null = null
+  if (feed) {
+    const ttl = feed.ttl != null ? Math.min(feed.ttl, TTL_CAP) : null
+    if (feed.medianPublishIntervalMinutes != null) {
+      const adaptive = clamp(Math.round(feed.medianPublishIntervalMinutes / 2), AUTO_MIN, AUTO_MAX)
+      effective = Math.max(adaptive, ttl ?? 0)
+    } else if (ttl != null) {
+      effective = Math.max(ttl, AUTO_MIN)
+    } else {
+      effective = BOOTSTRAP
+    }
+  }
+
+  const autoLabel =
+    effective != null
+      ? t("feed_form.refresh_auto_interval", { interval: formatInterval(effective) })
+      : t("feed_form.refresh_auto_recommended")
+
+  return [
+    { value: "auto", label: autoLabel },
+    ...ALLOWED_REFRESH_INTERVALS.map((m) => ({
+      value: String(m),
+      label: formatIntervalLabel(m, t),
+    })),
+  ]
+}
 
 const formSchema = z.object({
   view: z.string(),
@@ -343,6 +392,15 @@ const FeedInnerForm = ({
 
   const t = useI18n()
 
+  const refreshIntervalOptions = useMemo(
+    () =>
+      getRefreshIntervalOptions(
+        t,
+        feed as FeedModel & { ttl?: number | null; medianPublishIntervalMinutes?: number | null },
+      ),
+    [t, feed],
+  )
+
   const isLoggedIn = useIsLoggedIn()
 
   const categories = useCategories()
@@ -492,16 +550,14 @@ const FeedInnerForm = ({
             render={({ field }) => (
               <FormItem>
                 <div>
-                  <FormLabel>Refresh interval</FormLabel>
-                  <FormDescription>
-                    How often Folo checks this feed for new entries.
-                  </FormDescription>
+                  <FormLabel>{t("feed_form.refresh_interval")}</FormLabel>
+                  <FormDescription>{t("feed_form.refresh_interval_description")}</FormDescription>
                 </div>
                 <FormControl>
                   <ResponsiveSelect
                     value={field.value == null ? "auto" : String(field.value)}
                     onValueChange={(v) => field.onChange(v === "auto" ? null : Number(v))}
-                    items={REFRESH_INTERVAL_OPTIONS}
+                    items={refreshIntervalOptions}
                   />
                 </FormControl>
                 <FormMessage />

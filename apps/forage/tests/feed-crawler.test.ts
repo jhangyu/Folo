@@ -9,11 +9,14 @@ import { safeFetch } from "../src/lib/safe-fetch"
 
 // Mock crawl-interval module — deterministic jitter
 vi.mock("../src/lib/crawl-interval.ts", () => ({
-  MIN_INTERVAL: 15,
-  MAX_INTERVAL: 1440,
+  AUTO_MIN_INTERVAL: 30,
+  AUTO_MAX_INTERVAL: 11520,
+  MANUAL_MIN_INTERVAL: 15,
+  MANUAL_MAX_INTERVAL: 20160,
   BOOTSTRAP_INTERVAL: 60,
+  TTL_SANITY_CAP: 10080,
   computeEffectiveInterval: vi.fn().mockReturnValue(60),
-  addJitter: vi.fn().mockImplementation((v: number) => v), // identity — no randomness in tests
+  addJitter: vi.fn().mockImplementation((v: number) => v),
 }))
 
 // Mock rss-parser
@@ -769,8 +772,8 @@ describe("registerFeedCrawler", () => {
 
       await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
 
-      // addJitter should be called with min(effective * 2, MAX_INTERVAL)
-      // effective=120, so 120*2=240, min(240, 1440) = 240
+      // addJitter should be called with min(effective * 2, AUTO_MAX_INTERVAL)
+      // effective=120, so 120*2=240, min(240, 11520) = 240
       expect(mockAddJitter).toHaveBeenCalledWith(240)
     })
 
@@ -815,12 +818,12 @@ describe("registerFeedCrawler", () => {
         }),
       } as any)
 
-      // effective = 1440 (MAX_INTERVAL), so 1440*2=2880, min(2880, 1440) = 1440
-      mockComputeEffective.mockReturnValue(1440)
+      // effective = 6000, so 6000*2=12000, min(12000, 11520) = 11520
+      mockComputeEffective.mockReturnValue(6000)
 
       await feedRefreshHandler([{ data: { feedId: "feed_1" } }])
 
-      expect(mockAddJitter).toHaveBeenCalledWith(1440)
+      expect(mockAddJitter).toHaveBeenCalledWith(11520)
     })
   })
 

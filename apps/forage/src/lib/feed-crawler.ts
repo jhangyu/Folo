@@ -3,7 +3,7 @@ import type { Job } from "pg-boss"
 
 import { db, entriesTable, feedsTable, subscriptionsTable } from "../db"
 import { boss } from "./boss"
-import { addJitter, computeEffectiveInterval, MAX_INTERVAL } from "./crawl-interval"
+import { addJitter, AUTO_MAX_INTERVAL, computeEffectiveInterval } from "./crawl-interval"
 import { generateSnowflakeId } from "./id"
 import { FEED_REFRESH_ALL_QUEUE, FEED_REFRESH_QUEUE } from "./queues"
 import { parseRSSXML } from "./rss-parser"
@@ -102,8 +102,8 @@ async function setNextCheckAt(
 
   let intervalMinutes: number
   if (opts.isError) {
-    // Error backoff: double the effective interval, capped at MAX_INTERVAL
-    intervalMinutes = addJitter(Math.min(effective * 2, MAX_INTERVAL))
+    // Error backoff: double the effective interval, capped at AUTO_MAX_INTERVAL
+    intervalMinutes = addJitter(Math.min(effective * 2, AUTO_MAX_INTERVAL))
   } else {
     intervalMinutes = addJitter(effective)
   }

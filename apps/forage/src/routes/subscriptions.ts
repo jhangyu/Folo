@@ -143,6 +143,8 @@ app.get("/", async (c) => {
           errorMessage: row.feeds.errorMessage ?? null,
           errorAt: row.feeds.errorAt ?? null,
           ownerUserId: row.feeds.ownerUserId ?? null,
+          ttl: row.feeds.ttl ?? null,
+          medianPublishIntervalMinutes: row.feeds.medianPublishIntervalMinutes ?? null,
           owner: row.users
             ? {
                 id: row.users.id,
