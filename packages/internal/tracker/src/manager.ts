@@ -15,6 +15,15 @@ export class TrackerManager {
   private config: TrackerManagerConfig
   private batchQueue: Array<{ adapter: TrackerAdapter; payload: TrackPayload }> = []
   private batchTimer?: ReturnType<typeof setTimeout>
+  // No enabled adapters is a legitimate configuration in this self-hosted fork
+  // (no tracking backend registered). Log once per call site at debug level instead of
+  // warning on every call; genuine per-adapter errors below are unaffected.
+  private noAdaptersWarned = false
+  private warnNoAdaptersOnce(): void {
+    if (this.noAdaptersWarned) return
+    this.noAdaptersWarned = true
+    console.info("[TrackerManager] No adapters registered — tracking calls will be no-ops")
+  }
 
   constructor(config: TrackerManagerConfig = {}) {
     this.config = {
@@ -81,7 +90,7 @@ export class TrackerManager {
     const enabledAdapters = this.getEnabledAdapters()
 
     if (enabledAdapters.length === 0) {
-      console.warn("[TrackerManager] No enabled adapters found for tracking")
+      this.warnNoAdaptersOnce()
       return
     }
 
@@ -100,7 +109,7 @@ export class TrackerManager {
     const enabledAdapters = this.getEnabledAdapters()
 
     if (enabledAdapters.length === 0) {
-      console.warn("[TrackerManager] No enabled adapters found for exception capture")
+      this.warnNoAdaptersOnce()
       return
     }
 
@@ -127,7 +136,7 @@ export class TrackerManager {
     const enabledAdapters = this.getEnabledAdapters()
 
     if (enabledAdapters.length === 0) {
-      console.warn("[TrackerManager] No enabled adapters found for identification")
+      this.warnNoAdaptersOnce()
       return
     }
 
@@ -173,7 +182,7 @@ export class TrackerManager {
     const enabledAdapters = this.getEnabledAdapters()
 
     if (enabledAdapters.length === 0) {
-      console.warn("[TrackerManager] No enabled adapters found for setting user properties")
+      this.warnNoAdaptersOnce()
       return
     }
 

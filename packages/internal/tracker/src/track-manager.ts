@@ -10,6 +10,9 @@ import type { Tracker } from "./types"
 
 class TrackManager extends TrackerManager {
   private trackFns: Tracker[] = []
+  // Same rationale as TrackerManager.warnNoAdaptersOnce: no legacy track function nor
+  // adapters registered is expected in this self-hosted fork, so warn once, not per call.
+  private trackFnNotSetWarned = false
 
   constructor() {
     super({
@@ -28,8 +31,13 @@ class TrackManager extends TrackerManager {
   }
 
   getTrackFn(): Tracker {
-    if (this.trackFns.length === 0 && this.getEnabledAdapters().length === 0) {
-      console.error("[Tracker warn]: Track function not set")
+    if (
+      this.trackFns.length === 0 &&
+      this.getEnabledAdapters().length === 0 &&
+      !this.trackFnNotSetWarned
+    ) {
+      this.trackFnNotSetWarned = true
+      console.info("[Tracker]: No track function or adapters registered (expected for self-hosted)")
     }
     return (code, properties) => {
       const legacyPromises = this.trackFns.map((fn) => fn(code, properties))
