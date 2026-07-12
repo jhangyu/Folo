@@ -32,15 +32,13 @@ buildServer.json
 apps/desktop/build/appxmanifest.xml
 apps/desktop/resources/cli
 
-.claude/settings.local.json
 .serena
 
 .wrangler
 
 # Local agent artifacts
 .codex/
-.claude/tmp/
-.claude/hooks/.claude/
+.claude/
 
 # E2E outputs
 /apps/desktop/e2e/playwright-report/
