@@ -4,12 +4,10 @@ import { EventProvider } from "@follow/components/providers/event-provider.js"
 import { StableRouterProvider } from "@follow/components/providers/stable-router-provider.js"
 import { Toaster } from "@follow/components/ui/toast/index.jsx"
 import { IN_ELECTRON } from "@follow/shared/constants"
-import { env } from "@follow/shared/env.desktop"
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
 import { Provider } from "jotai"
 import type { FC, PropsWithChildren } from "react"
 import { Suspense } from "react"
-import { GoogleReCaptchaProvider } from "react-google-recaptcha-v3"
 
 import { LCPEndDetector } from "~/components/common/LCPEndDetector"
 import { ModalStackProvider } from "~/components/ui/modal"
@@ -33,64 +31,47 @@ import { ServerConfigsProvider } from "./server-configs-provider"
 import { SettingSync } from "./setting-sync"
 import { UserProvider } from "./user-provider"
 
+// ponytail: self-hosted fork never mounts the Google reCAPTCHA provider/script — see
+// ~/hooks/common/useRecaptchaToken.ts for the corresponding no-op token consumer.
 export const RootProviders: FC<PropsWithChildren> = ({ children }) => (
   <Provider store={jotaiStore}>
-    <RecaptchaProvider>
-      <MotionProvider>
-        <PersistQueryClientProvider persistOptions={persistConfig} client={queryClient}>
-          <GlobalFocusableProvider>
-            <HotkeyProvider>
-              <I18nProvider>
-                <ModalStackProvider>
-                  <Toaster />
-                  <EventProvider />
+    <MotionProvider>
+      <PersistQueryClientProvider persistOptions={persistConfig} client={queryClient}>
+        <GlobalFocusableProvider>
+          <HotkeyProvider>
+            <I18nProvider>
+              <ModalStackProvider>
+                <Toaster />
+                <EventProvider />
 
-                  <UserProvider />
-                  <ServerConfigsProvider />
+                <UserProvider />
+                <ServerConfigsProvider />
 
-                  <StableRouterProvider />
-                  <SettingSync />
-                  <FollowCommandManager />
-                  <ReviewPromptProvider />
+                <StableRouterProvider />
+                <SettingSync />
+                <FollowCommandManager />
+                <ReviewPromptProvider />
 
-                  {/* {import.meta.env.DEV && <Devtools />} */}
+                {/* {import.meta.env.DEV && <Devtools />} */}
 
-                  {children}
-                  <Suspense>
-                    <LCPEndDetector />
-                    <LazyExtensionExposeProvider />
-                    <LazyContextMenuProvider />
-                    <LazyPopoverProvider />
-                    <LazyExternalJumpInProvider />
-                    <LazyReloadPrompt />
-                    {!IN_ELECTRON && <LazyPWAPrompt />}
-                  </Suspense>
-                  {/* <FocusableGuardProvider /> */}
-                </ModalStackProvider>
-              </I18nProvider>
-            </HotkeyProvider>
-          </GlobalFocusableProvider>
+                {children}
+                <Suspense>
+                  <LCPEndDetector />
+                  <LazyExtensionExposeProvider />
+                  <LazyContextMenuProvider />
+                  <LazyPopoverProvider />
+                  <LazyExternalJumpInProvider />
+                  <LazyReloadPrompt />
+                  {!IN_ELECTRON && <LazyPWAPrompt />}
+                </Suspense>
+                {/* <FocusableGuardProvider /> */}
+              </ModalStackProvider>
+            </I18nProvider>
+          </HotkeyProvider>
+        </GlobalFocusableProvider>
 
-          <InvalidateQueryProvider />
-        </PersistQueryClientProvider>
-      </MotionProvider>
-    </RecaptchaProvider>
+        <InvalidateQueryProvider />
+      </PersistQueryClientProvider>
+    </MotionProvider>
   </Provider>
 )
-
-const RecaptchaProvider: FC<PropsWithChildren> = ({ children }) => {
-  const siteKey = env.VITE_RECAPTCHA_V3_SITE_KEY
-
-  if (!siteKey) {
-    return children
-  }
-
-  return (
-    <GoogleReCaptchaProvider
-      reCaptchaKey={siteKey}
-      scriptProps={{ async: true, defer: true, appendTo: "body" }}
-    >
-      {children}
-    </GoogleReCaptchaProvider>
-  )
-}
