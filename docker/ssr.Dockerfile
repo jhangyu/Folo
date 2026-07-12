@@ -65,6 +65,9 @@ RUN node docker/ssr-esbuild-server.mjs
 
 FROM node:26-alpine AS runner
 
+ARG APP_VERSION=0.10.0
+LABEL org.opencontainers.image.version="${APP_VERSION}"
+
 RUN apk add --no-cache dumb-init
 ENV NODE_ENV=production
 WORKDIR /app

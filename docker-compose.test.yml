@@ -1,0 +1,96 @@
+# =============================================================================
+# Folo — Release integration test stack
+# For CI/release testing only. Credentials are not real — do not use in prod.
+# Usage: IMAGE_TAG=0.10.0 docker compose -f docker-compose.test.yml up -d --wait
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: folo-test-postgres
+    environment:
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testpass
+      POSTGRES_DB: folo_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    ports:
+      - "15432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d folo_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - folo-test-net
+
+  redis:
+    image: redis:8-alpine
+    container_name: folo-test-redis
+    command: redis-server --requirepass testredis
+    tmpfs:
+      - /data
+    ports:
+      - "16379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=testredis redis-cli ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - folo-test-net
+
+  forage:
+    image: jhangyu/forage:${IMAGE_TAG:-latest}
+    container_name: forage-test
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://testuser:testpass@folo-test-postgres:5432/folo_test
+      REDIS_URL: redis://:testredis@folo-test-redis:6379
+      PORT: 3000
+      BETTER_AUTH_URL: http://localhost:13000
+      AUTH_SECRET: test-secret-for-ci-only-at-least-32chars
+      CORS_ORIGIN: http://localhost:12234
+      AUTH_TRUSTED_ORIGINS: http://localhost:13000,http://localhost:12234
+    ports:
+      - "13000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - folo-test-net
+
+  folo:
+    image: jhangyu/folo:${IMAGE_TAG:-latest}
+    container_name: folo-test
+    depends_on:
+      forage:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      VITE_SELF_HOSTED: "true"
+      VITE_API_URL: http://forage-test:3000
+      VITE_EXTERNAL_API_URL: http://localhost:13000
+      VITE_WEB_URL: http://localhost:12234
+    ports:
+      - "12234:2234"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2234/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - folo-test-net
+
+networks:
+  folo-test-net:
+    driver: bridge
