@@ -7,7 +7,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 
 RUN apk add --no-cache git
-RUN npm install --global pnpm@10.17.0
+RUN npm install --global pnpm@11.5.2
 
 # Phase 1: package manifests only (cacheable install layer)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc turbo.json ./

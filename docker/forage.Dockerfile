@@ -14,7 +14,7 @@ COPY apps/forage/package.json ./apps/forage/
 COPY packages/readability/package.json ./packages/readability/
 
 # Install only forage and its transitive workspace deps (cached unless lockfile changes)
-RUN npm install --global pnpm@10.17.0 && pnpm install --frozen-lockfile --ignore-scripts --filter forage...
+RUN npm install --global pnpm@11.5.2 && pnpm install --frozen-lockfile --ignore-scripts --filter forage...
 
 # Copy source (busts build cache but not install cache)
 COPY apps/forage/ ./apps/forage/
