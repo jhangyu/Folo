@@ -8,6 +8,10 @@ packages:
   - "!**/example"
   - "!**/example/**"
 
+nodeLinker: hoisted
+shamefullyHoist: true
+saveExact: true
+
 allowBuilds:
   "@firebase/util": true
   "@tsslint/core": true

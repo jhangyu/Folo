@@ -221,7 +221,12 @@ export default ({ mode }) => {
         legacy({
           targets: "defaults",
           renderLegacyChunks: false,
-          modernTargets: ">0.3%, last 2 versions, Firefox ESR, not dead",
+          // NOTE: previously ">0.3%, last 2 versions, Firefox ESR, not dead" — with the
+          // caniuse-lite data refreshed by the pnpm 10->11 relock, the bare ">0.3%" clause
+          // started resolving to `ios_saf 11.0-11.2` (still >0.3% global share), which esbuild
+          // cannot target for destructuring transforms. "defaults" resolves to modern browsers
+          // only (e.g. ios18.5) and matches the `targets` query above.
+          modernTargets: "defaults",
           modernPolyfills: [
             // https://unpkg.com/browse/core-js@3.39.0/modules/
             "es.promise.with-resolvers",
