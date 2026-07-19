@@ -142,10 +142,12 @@ async function startServer() {
   )
 }
 
-startServer().catch((error) => {
-  console.error("server startup failed:", error)
-  throw error
-})
+if (process.env.NODE_ENV !== "test") {
+  startServer().catch((error) => {
+    console.error("server startup failed:", error)
+    throw error
+  })
+}
 
 // Graceful shutdown: let pg-boss finish in-flight jobs before the process exits on deploy.
 let shuttingDown = false
