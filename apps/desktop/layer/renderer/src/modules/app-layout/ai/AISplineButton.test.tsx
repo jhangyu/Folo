@@ -45,6 +45,10 @@ vi.mock("./AIChatFloatingPanel", () => ({
   AIChatFloatingPanel: () => null,
 }))
 
+vi.mock("~/hooks/biz/useFeature", () => ({
+  useFeature: () => true,
+}))
+
 vi.mock("motion/react", async () => {
   const React = await import("react")
 
