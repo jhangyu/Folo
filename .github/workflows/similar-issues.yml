@@ -6,7 +6,7 @@ on:
 
 jobs:
   find-similar:
-    if: ${{ secrets.USER_PAT != '' }}
+    if: ${{ vars.AI_FEATURES_ENABLED == 'true' }}
     permissions:
       contents: read
       issues: write

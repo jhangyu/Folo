@@ -18,7 +18,7 @@ concurrency:
 jobs:
   deploy:
     name: Build & Deploy SSR Worker
-    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     env:
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
