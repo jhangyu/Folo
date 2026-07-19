@@ -6,6 +6,7 @@ on:
 
 jobs:
   find-similar:
+    if: ${{ secrets.USER_PAT != '' }}
     permissions:
       contents: read
       issues: write

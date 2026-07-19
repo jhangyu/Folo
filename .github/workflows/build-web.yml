@@ -41,5 +41,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --child-concurrency=1
       - name: Build web and SSR server
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
         run: |
           npm exec turbo run Folo#build:web @follow/ssr#build

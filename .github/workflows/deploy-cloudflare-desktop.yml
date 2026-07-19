@@ -11,6 +11,7 @@ concurrency:
 jobs:
   deploy:
     name: Build & Deploy Desktop Web
+    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     runs-on: ubuntu-latest
     env:
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
@@ -46,6 +47,7 @@ jobs:
       - name: Build desktop web (SPA)
         working-directory: apps/desktop
         env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
           VITE_WEB_URL: ${{ github.ref == 'refs/heads/dev' && 'https://dev.folo.is' || 'https://app.folo.is' }}
           VITE_API_URL: ${{ github.ref == 'refs/heads/dev' && 'https://api.dev.folo.is' || 'https://api.folo.is' }}
         run: pnpm run build:web

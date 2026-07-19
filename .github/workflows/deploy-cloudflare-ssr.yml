@@ -18,6 +18,7 @@ concurrency:
 jobs:
   deploy:
     name: Build & Deploy SSR Worker
+    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     runs-on: ubuntu-latest
     env:
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
@@ -79,6 +80,7 @@ jobs:
       - name: Build desktop web (SSR assets)
         working-directory: apps/desktop
         env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
           VITE_WEB_URL: ${{ steps.target.outputs.vite_web_url }}
           VITE_API_URL: ${{ steps.target.outputs.vite_api_url }}
         run: pnpm run build:web
