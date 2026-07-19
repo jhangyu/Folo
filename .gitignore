@@ -10,6 +10,7 @@ next-env.d.ts
 .eslintcache
 .env.*
 !.env.example
+!.env.test
 folo.env
 
 # Sentry Config File
